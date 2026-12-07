@@ -12,7 +12,8 @@ module adder(
   );
 
   always @(posedge clk) begin: addition
-    result <= in_a + in_b;
+    result <= subtract ? {1'b0, in_a} - {1'b0, in_b}   // 385-bit two's-complement difference
+                       : {1'b0, in_a} + {1'b0, in_b};
   end
   
   always @(posedge clk) 

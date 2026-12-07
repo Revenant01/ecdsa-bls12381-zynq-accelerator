@@ -35,8 +35,10 @@ All arithmetic is performed in projective coordinates over a 381-bit prime field
 │   │   ├── ec/             # EC point adder (projective) and scalar multiplier
 │   │   └── top/            # ECDSA top-level, AXI interfacer, DMA controller
 │   ├── tb/                 # Verilog testbenches for each module
-│   └── reports/
-│       └── report_timing.txt   # Post-route timing report (Vivado 2023.1)
+│   ├── tcl/                # Vivado scripts: project build, block designs, constraints, optimization settings
+│   ├── wcfg/               # waveform layout for the system testbench
+│   ├── export/             # ecdsa_project_wrapper.xsa (hardware platform incl. bitstream) for Vitis/SDK
+│   └── reports/            # post-route timing (before/after phys_opt), utilization, power (Vivado 2023.1)
 ├── sw/
 │   └── main.c              # ARM C application (Xilinx SDK)
 ├── scripts/
@@ -94,8 +96,13 @@ Timing closed at **100 MHz** on Zynq 7z020-clg400 (-1 speed grade):
 | WNS (setup) | **+0.023 ns** |
 | Critical path | Montgomery adder chain (37 logic levels: 33× CARRY4 + 4× LUT3) |
 | Total data path delay | 9.792 ns (logic 54.9% + routing 45.1%) |
-| LUT utilization | ~45.6% |
-| Register utilization | ~31.0% |
+| Setup before post-route phys_opt | −0.065 ns (4 failing endpoints) → closed by `Performance_ExplorePostRoutePhysOpt` |
+| Hold (WHS) | +0.010 ns |
+| Slice LUTs | 33,900 / 53,200 (63.7 %) |
+| Slice registers | 68,063 / 106,400 (64.0 %) |
+| BRAM / DSP | 0 / 0 (datapath is LUT + carry-chain only) |
+
+Full reports: `hw/reports/`. The synthesis and implementation settings used are in `hw/tcl/vivado_optimize.tcl`.
 
 ---
 
@@ -152,9 +159,23 @@ The main optimization was reducing the modular adder from a sequential FSM to a 
 
 ## How to Reproduce
 
-1. Open Vivado 2023.1 and create a new project targeting `xc7z020clg400-1`
-2. Add all `.v` files from `hw/rtl/` as design sources
-3. Add all `.v` files from `hw/tb/` as simulation sources
-4. Recreate the block design (PS7 + custom IP) or import the provided `.xsa`
-5. Run synthesis, implementation, and generate bitstream
-6. Use Xilinx SDK / Vitis to build and run `sw/main.c` with a generated `testvector.c`
+Requires Vivado 2023.1 and the PYNQ-Z2 board files (part `xc7z020clg400-1`).
+
+```sh
+cd hw
+vivado -mode batch -source tcl/build_project.tcl -tclargs ecdsa   # creates project_hw/ with both block designs
+vivado project_hw/project_hw.xpr                                   # optional: source tcl/vivado_optimize.tcl in the Tcl console
+# run synthesis, implementation and bitstream generation, then:
+vivado -mode batch -source tcl/hw_export.tcl                        # writes export/ecdsa_project_wrapper.xsa
+```
+
+`tcl/ecdsa_project.tcl` recreates the PS7 + accelerator block design, and `tcl/tb_ecdsa_project.tcl`
+creates `tb_ecdsa_project_wrapper`, which `hw/tb/tb_ecdsa_wrapper.v` simulates. Use `-tclargs adder`
+or `-tclargs mult` to build only the adder or Montgomery evaluation designs.
+
+To skip the hardware build, `hw/export/ecdsa_project_wrapper.xsa` is the exported platform from the
+run whose reports are in `hw/reports/`. Create a Vitis/SDK platform from it, then build and run
+`sw/main.c` together with `scripts/generated/testvector.c` (or regenerate it with
+`python scripts/testvectors.py ECDSA_verify <seed>`).
+
+The Vivado project scripts are based on the KU Leuven *Digital Design Platforms* course framework.
