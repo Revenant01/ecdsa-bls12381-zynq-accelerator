@@ -316,7 +316,7 @@ module ec_adder_v3 #(
                 r_montMul1_start_q  <= 1'b1;
                 {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {r_Zp,r_Zq,r_p};
                 
-                state_q = s_WSTG3;
+                state_q <= s_WSTG3;
             
             end 
             
@@ -346,7 +346,7 @@ module ec_adder_v3 #(
                 
                 {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {t_s0,t_s1,r_p};
                 
-                state_q = s_WSTG4;
+                state_q <= s_WSTG4;
             
             end 
             
@@ -377,7 +377,7 @@ module ec_adder_v3 #(
                 
                 {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {t_s2,t_s3,r_p};
                 
-                state_q = s_WSTG5;
+                state_q <= s_WSTG5;
             
             end 
             
@@ -408,7 +408,7 @@ module ec_adder_v3 #(
                 
                 {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {t_s4,t_s5,r_p};
                 
-                state_q = s_WSTG6;
+                state_q <= s_WSTG6;
             
             end 
             
@@ -440,7 +440,7 @@ module ec_adder_v3 #(
                 
                 {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {t_s12,t_s9,r_p};
                 
-                state_q = s_WSTG7;
+                state_q <= s_WSTG7;
             
             end 
             
@@ -473,7 +473,7 @@ module ec_adder_v3 #(
                 
                 {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {t_s12,t_s9,r_p};
                 
-                state_q = s_WSTG8;
+                state_q <= s_WSTG8;
             
             end 
             
@@ -504,7 +504,7 @@ module ec_adder_v3 #(
                 {r_modaddSub3_a_q, r_modaddSub3_b_q, r_modaddSub3_m_q, r_modaddSub3_sub_q} <= {t_4s10,t_4s10 ,r_p,1'b0};
                 
                 
-                state_q = s_WSTG9;
+                state_q <= s_WSTG9;
             
             end 
             
@@ -534,7 +534,7 @@ module ec_adder_v3 #(
                 {r_modaddSub3_a_q, r_modaddSub3_b_q, r_modaddSub3_m_q, r_modaddSub3_sub_q} <= {t_8s10,t_4s10 ,r_p,1'b0};
                 
                 {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {t_s14,t_s9,r_p};
-                state_q = s_WSTG10;
+                state_q <= s_WSTG10;
             
             end 
             
@@ -560,7 +560,7 @@ module ec_adder_v3 #(
                 r_montMul1_start_q  <= 1'b1;
                 {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {t_s15,t_s11,r_p};
                 
-                state_q = s_WSTG11;
+                state_q <= s_WSTG11;
             
             end 
             
@@ -583,7 +583,7 @@ module ec_adder_v3 #(
                 r_montMul1_start_q  <= 1'b1;
                 {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {t_s13,t_s14,r_p};
                 
-                state_q = s_WSTG12;
+                state_q <= s_WSTG12;
             
             end 
             
@@ -608,7 +608,7 @@ module ec_adder_v3 #(
                 r_montMul1_start_q  <= 1'b1;
                 {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {t_s12,t_s15,r_p};
                 
-                state_q = s_WSTG13;
+                state_q <= s_WSTG13;
             
             end 
             
@@ -632,7 +632,7 @@ module ec_adder_v3 #(
                 r_montMul1_start_q  <= 1'b1;
                 {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {t_s13,t_s11,r_p};
                 
-                state_q = s_WSTG14;
+                state_q <= s_WSTG14;
             
             end 
             
@@ -658,7 +658,7 @@ module ec_adder_v3 #(
                 {r_modaddSub2_a_q, r_modaddSub2_b_q, r_modaddSub2_m_q, r_modaddSub2_sub_q} <= {t_m8  ,t_m9  ,r_p,1'b0};
                 {r_modaddSub3_a_q, r_modaddSub3_b_q, r_modaddSub3_m_q, r_modaddSub3_sub_q} <= {t_m10 ,t_m11 ,r_p,1'b0};
                 
-                state_q = s_WSTG15;
+                state_q <= s_WSTG15;
             
             end 
             

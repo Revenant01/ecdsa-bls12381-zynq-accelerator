@@ -113,7 +113,7 @@ module ecdsa (
   reg tx_done_seen = 1'b0; 
   
   
-  assign tx_state_done = tx_done_seen && dma_idle && (wait_counter >= 4'd10);
+  wire tx_state_done = tx_done_seen && dma_idle && (wait_counter >= 4'd10);
 
   // State machine combinational logic
   always@(*) begin

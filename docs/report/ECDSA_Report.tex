@@ -1,0 +1,562 @@
+\documentclass[11pt,a4paper]{article}
+
+% ============== Packages ==============
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2cm, headheight=14pt]{geometry}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{shapes,arrows,arrows.meta,positioning,fit,calc}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+
+% ============== Page Style ==============
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{ECDSA Hardware Accelerator}
+\lhead{Design of Digital Platforms}
+\rfoot{Page \thepage}
+
+% ============== Code Listing Style ==============
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{gray},
+    stringstyle=\color{red},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    frame=single,
+    breaklines=true,
+    captionpos=b
+}
+
+% ============== Title ==============
+\title{
+    \vspace{-3cm}
+    \textbf{ECDSA Signature Verification}\\
+    \textbf{Hardware Accelerator Design}\\
+    \vspace{0.3cm}
+    \large Design of Digital Platforms - Final Report
+}
+
+\author{
+    \textbf{Khaled Abdelaziz (G36)}\\
+    KU Leuven - ESAT\\
+    \texttt{Khaled.abdelaziz@student.kuleuven.be}
+}
+
+\date{December 2025}
+
+\begin{document}
+
+\maketitle
+
+% \begin{abstract}
+% This report presents a hardware/software co-design implementation of an ECDSA (Elliptic Curve Digital Signature Algorithm) signature verification accelerator targeting the BLS12-381 elliptic curve. The design employs a hierarchical modular architecture with dedicated hardware modules for Montgomery multiplication, modular addition/subtraction, elliptic curve point addition, and scalar multiplication. The implementation achieves a balance between area efficiency and computational performance through resource sharing and pipelined execution. The hardware accelerator interfaces with an ARM processor via memory-mapped registers and DMA transfers, enabling efficient data exchange between software and hardware domains.
+% \end{abstract}
+
+% ============================================
+\section{Design Decisions and Motivation}
+% ============================================
+
+\subsection{Trade-off Triangle Positioning}
+
+The design prioritizes \textbf{Flexibility} while maintaining acceptable \textbf{Performance} and \textbf{Area}, placing it in the center-left region of the trade-off triangle (Figure~\ref{fig:tradeoff}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=1.3]
+    % Triangle
+    \draw[thick] (0,0) -- (3,0) -- (1.5,2.6) -- cycle;
+    
+    % Labels
+    \node[below] at (0,0) {\textbf{Area}};
+    \node[below] at (3,0) {\textbf{Time}};
+    \node[above] at (1.5,2.5) {\textbf{Flexibility}};
+    
+    % Design position
+    \fill[red] (1.4,2.0) circle (3pt);
+    \node[right] at (1.5,2.0) {\small Design};
+\end{tikzpicture}
+\caption{Design positioning in the trade-off triangle.}
+\label{fig:tradeoff}
+\end{figure}
+
+\textbf{Justification:}
+\begin{itemize}[leftmargin=*,nosep]
+    \item \textbf{Single Montgomery Multiplier:} One instance shared across all operations, reducing area vs. parallel implementations.
+    \item \textbf{Three Modular Adders:} EC adder uses 3 parallel adders to accelerate point addition (additions are much cheaper than multiplications).
+    \item \textbf{Sequential Scalar Multiplication:} Double-and-add processes one bit at a time, trading speed for minimal control logic.
+\end{itemize}
+
+\subsection{What Makes This Design Special}
+
+\begin{enumerate}[leftmargin=*,nosep]
+    \item \textbf{Unified Point Addition/Doubling:} \texttt{ec\_adder\_v3} handles both $P + Q$ and $P + P$ using the same hardware, detected automatically when $P = Q$.
+    \item \textbf{Projective Coordinates:} All EC operations use projective $(X:Y:Z)$ coordinates, eliminating expensive modular inversions.
+    \item \textbf{Flexible Operation Modes:} \texttt{ec\_mult} supports both scalar multiplication and standalone EC addition via \texttt{i\_ec\_add}.
+    \item \textbf{Optimized Montgomery Multiplier:} Pre-computation of $B+M$ reduces critical path; next-iteration operand selection computed in parallel.
+    \item \textbf{Full Verification Pipeline:} Computes $Q = m \cdot G$, $L = k_x \cdot P$, $C = Q + L$, $D = s \cdot K$, and verifies $C_z \cdot D_x \equiv D_z \cdot C_x \pmod{p}$ entirely in hardware.
+\end{enumerate}
+
+% ============================================
+\section{Architecture}
+% ============================================
+
+\subsection{System Architecture Overview}
+
+Figure~\ref{fig:arch} presents the complete system architecture showing the hierarchical module structure and data flow. Arrows indicate signal direction; data widths are annotated. The \textcolor{red}{\textbf{critical path}} runs through the Montgomery multiplier's carry chain.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    block/.style={rectangle, draw, fill=blue!20, text width=2.2cm, text centered, minimum height=0.9cm, rounded corners, font=\small},
+    smallblock/.style={rectangle, draw, fill=green!20, text width=2cm, text centered, minimum height=0.7cm, font=\scriptsize},
+    tinyblock/.style={rectangle, draw, fill=orange!20, text width=1.4cm, text centered, minimum height=0.55cm, font=\tiny},
+    critblock/.style={rectangle, draw=red, line width=2pt, fill=purple!30, text width=1.4cm, text centered, minimum height=0.55cm, font=\tiny},
+    arrow/.style={-{Stealth}, thick},
+    dataarrow/.style={-{Stealth}, thick, blue!70},
+    scale=0.9
+]
+
+% Top level
+\node[block, fill=red!20, text width=3.5cm] (arm) at (0,3.5) {ARM Processor\\(Software)};
+\node[block, fill=yellow!30, text width=3.5cm] (dma) at (0,2.2) {DMA Controller};
+
+% ECDSA Top
+\node[block, fill=blue!30, text width=9cm, minimum height=1cm] (ecdsa) at (0,0.8) {\textbf{ecdsa\_computation} (Top-level FSM + Register Interface)};
+
+% calc_ecdsa
+\node[block, fill=blue!20, text width=8cm, minimum height=0.9cm] (calc) at (0,-0.5) {\textbf{calc\_ecdsa} (ECDSA Verification Controller)};
+
+% ec_mult and standalone montgomery
+\node[smallblock, text width=3cm] (ecmult) at (-2.2,-1.8) {\textbf{ec\_mult}\\Scalar Mult};
+\node[critblock, text width=2.5cm, fill=purple!20] (mont_standalone) at (2.2,-1.8) {\textbf{montgomery}\\(Final Verify)};
+
+% ec_adder inside ec_mult
+\node[tinyblock, text width=2.8cm] (ecadd) at (-2.2,-3) {\textbf{ec\_adder\_v3}\\Point Add/Double};
+
+% Inside ec_adder - Montgomery is critical path
+\node[critblock] (mont1) at (-5,-4.2) {montgomery};
+\node[tinyblock, fill=cyan!20] (mod1) at (-2.8,-4.2) {modadder};
+\node[tinyblock, fill=cyan!20] (mod2) at (-1,-4.2) {modadder};
+\node[tinyblock, fill=cyan!20] (mod3) at (0.8,-4.2) {modadder};
+
+% Arrows with data widths
+\draw[dataarrow] (arm) -- node[right, font=\tiny] {32-bit AXI} (dma);
+\draw[dataarrow] (dma) -- node[right, font=\tiny] {381-bit} (ecdsa);
+\draw[arrow] (ecdsa) -- (calc);
+\draw[arrow] (calc) -- (ecmult);
+\draw[arrow] (calc) -- (mont_standalone);
+\draw[arrow] (ecmult) -- (ecadd);
+\draw[arrow, red, line width=1.5pt] (ecadd) -- node[left, font=\tiny, black] {381-bit} (mont1);
+\draw[arrow] (ecadd) -- (mod1);
+\draw[arrow] (ecadd) -- (mod2);
+\draw[arrow] (ecadd) -- (mod3);
+
+% Critical path annotation
+\node[font=\tiny, red] at (-5,-4.8) {\textbf{Critical Path}};
+
+\end{tikzpicture}
+\caption{System architecture with \textcolor{red}{critical path} highlighted. Data widths shown on key buses.}
+\label{fig:arch}
+\end{figure}
+
+
+\subsection{Data Width of Signals}
+
+\begin{table}[H]
+\centering
+\caption{Signal data widths throughout the design.}
+\label{tab:widths}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Signal Type} & \textbf{Width (bits)} & \textbf{Description} \\
+\midrule
+Field Element (p) & 381 & BLS12-381 prime field \\
+Scalar (k, m, s) & 255 & Curve order \\
+DMA Data Bus & 381 & Point coordinates \\
+Montgomery Adder & 385 & WIDTH+4 for overflow \\
+Modular Adder & 382 & WIDTH+1 for carry \\
+Register Interface & 32 & ARM AXI interface \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Critical Path Analysis}
+
+The critical path lies in the \textbf{Montgomery Multiplier} module, specifically through the 385-bit carry chain of the wide adder used for $C + O_{sel}$ computation.
+
+\begin{table}[H]
+\centering
+\caption{Timing summary (post-route).}
+\label{tab:timing}
+\begin{tabular}{ll}
+\toprule
+\textbf{Parameter} & \textbf{Value} \\
+\midrule
+Clock Period & 10.000 ns (100 MHz) \\
+Slack (MET) & 0.023 ns \\
+Data Path Delay & 9.792 ns \\
+Logic Levels & 37 (33$\times$CARRY4 + 4$\times$LUT) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Critical Path:} \texttt{add\_b\_reg[128]} $\rightarrow$ LUT3 $\rightarrow$ 33$\times$CARRY4 chain $\rightarrow$ \texttt{result\_reg[2]}
+
+% ============================================
+\section{Resource Utilization}
+% ============================================
+
+\begin{table}[H]
+\centering
+\caption{FPGA Resource Utilization (Whole Project Including Interface)}
+\label{tab:area}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Resource} & \textbf{Used} & \textbf{Available} & \textbf{Util \%} \\
+\midrule
+Slice LUTs & 33,900 & 53,200 & 63.72\% \\
+Slice Registers (Flip Flops) & 68,063 & 106,400 & 63.97\% \\
+DSP Blocks & 0 & 220 & 0\% \\
+Block RAM & 0 & 140 & 0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Adder Resources Summary}
+\label{tab:adders}
+\begin{tabular}{llcc}
+\toprule
+\textbf{Module} & \textbf{Adder Type} & \textbf{Width (bits)} & \textbf{Count} \\
+\midrule
+ec\_adder\_v3 & Modular Adder & 382 & 3 \\
+ec\_adder\_v3 & Montgomery Multiplier & 385 & 1 \\
+calc\_ecdsa & Montgomery Multiplier & 385 & 1 (standalone) \\
+\midrule
+\textbf{Total} & Modular Adders & 382 & \textbf{3} \\
+ & Montgomery Multipliers & 385 & \textbf{2} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================
+\section{Performance (Cycle Counts)}
+% ============================================
+
+\begin{table}[H]
+\centering
+\caption{Operation cycle counts measured from \textbf{Hardware}}
+\label{tab:cycles_hw}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Operation} & \textbf{Cycles} & \textbf{Notes} \\
+\midrule
+384-bit Modular Addition & 4 & 4-stage pipeline \\
+Montgomery Multiplication & $\sim$385 & 381 iterations + 4 overhead \\
+EC Point Addition & $\sim$4,662 & 12 mult stages \\
+EC Scalar Multiplication (255-bit) & 1.68--1.86M & depends on the scalar's bits \\
+Full ECDSA verification (\texttt{calc\_ecdsa}) & $\sim$5.4M & $\approx$54\,ms @ 100\,MHz \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{ECDSA Verification cycle count measured from \textbf{Software}}
+\label{tab:cycles_sw}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Operation} & \textbf{Cycles} & \textbf{Notes} \\
+\midrule
+DMA Communication Overhead & $\sim$10K & 13 RX + 15 TX transfers \\
+Full ECDSA Signature Verification & $\sim$34M & ARM CPU cycles ($\approx$51--56\,ms) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+% ============================================
+\section{HW/SW Boundaries}
+% ============================================
+
+\begin{table}[H]
+\centering
+\caption{Hardware/Software task partitioning.}
+\label{tab:hwsw}
+\begin{tabularx}{\textwidth}{lXX}
+\toprule
+\textbf{Task} & \textbf{Location} & \textbf{Rationale} \\
+\midrule
+Input preparation, memory mgmt & SW & Flexibility, one-time setup \\
+DMA configuration & SW & Address setup via registers \\
+Montgomery multiplication & HW & Compute-intensive, parallelizable \\
+Modular add/subtract & HW & Frequently used, low latency \\
+EC point operations & HW & Core cryptographic operations \\
+Scalar multiplication & HW & Repetitive, deterministic \\
+Final LHS==RHS comparison & SW & Simple comparison after HW computes both \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Why This Partitioning?} All 381-bit modular arithmetic and EC operations are in hardware because they are extremely slow in software and benefit from bit-level parallelism. Software handles control flow, test vector loading, and result verification for flexibility.
+
+% ============================================
+\section{HW/SW Interface}
+% ============================================
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    block/.style={rectangle, draw, minimum width=1.8cm, minimum height=0.7cm, font=\small},
+    arrow/.style={-{Stealth}, thick}
+]
+
+\node[block, fill=green!20] (sw) at (0,0) {ARM (SW)};
+\node[block, fill=blue!20] (reg) at (3,0) {Registers};
+\node[block, fill=yellow!20] (dma) at (6,0) {DMA};
+\node[block, fill=red!20] (hw) at (9,0) {ECDSA (HW)};
+
+\draw[arrow] (sw) -- node[above, font=\tiny] {32-bit} (reg);
+\draw[arrow] (reg) -- node[above, font=\tiny] {ctrl} (dma);
+\draw[arrow, <->] (dma) -- node[above, font=\tiny] {381-bit} (hw);
+\draw[arrow, bend left=25] (sw) to node[above, font=\tiny] {DDR} (dma);
+
+\end{tikzpicture}
+\caption{Data transfer flow between SW and HW.}
+\label{fig:interface}
+\end{figure}
+
+\textbf{Register Interface:}
+\begin{itemize}[nosep,leftmargin=*]
+    \item \texttt{rin0}: Command (0x01 = start)
+    \item \texttt{rin1/rin2}: RX/TX DDR addresses
+    \item \texttt{rout0}: Status (done flag)
+\end{itemize}
+
+\textbf{DMA Protocol:} SW writes 13$\times$381-bit inputs to DDR, configures addresses, issues start. HW sequences 13 DMA reads (auto-increment 0x80), computes ECDSA, then 15 DMA writes for results.
+
+\textbf{Interface Overhead:} $\sim$10K cycles for 28 DMA transfers vs. $\sim$34M CPU cycles total $\Rightarrow$ \textbf{0.03\%} overhead. The interface is negligible compared to computation.
+
+
+% ============================================
+\section{Test Strategy}
+% ============================================
+
+\textbf{Multiple Test Vectors:} Verified against test vectors generated from the provided Python script:
+\begin{itemize}[nosep,leftmargin=*]
+    \item Seeds: 2025.1 through 2025.10, plus 1, 100, 1000, and other random seeds
+\end{itemize}
+
+\textbf{Incorrect Signature Testing:} Yes, tested invalid signatures by:
+\begin{itemize}[nosep,leftmargin=*]
+    \item Modifying the message hash ($m$) after signature generation
+    \item Altering signature component ($s$) by $\pm 1$
+    \item Using mismatched public key ($P$)
+    \item All cases correctly returned ``INVALID SIGNATURE''
+\end{itemize}
+
+\textbf{Module-Level Testing:} Each module (montgomery, modadder, ec\_adder, ec\_mult) tested individually with testbenches before integration.
+
+% ============================================
+\section{Use of Generative AI}
+% ============================================
+
+Generative AI tools (GitHub Copilot, Claude) were used to:
+\begin{itemize}[nosep,leftmargin=*]
+    \item Assist with debugging FSM state transitions and identifying edge cases
+    \item Generate initial testbench templates that were then modified
+    \item Explain mathematical formulas for projective coordinate EC addition
+    \item Help structure and format this \LaTeX\ report
+\end{itemize}
+
+All generated code was reviewed, understood, and modified as needed. The core algorithmic design decisions (single Montgomery multiplier, 3 modular adders, projective coordinates) were made independently based on the trade-off analysis.
+
+% ============================================
+% APPENDIX: Hardware Component Diagrams
+% ============================================
+\newpage
+\appendix
+\section{Hardware Component Architectural Diagrams}
+
+\subsection{Montgomery Multiplier Datapath}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    reg/.style={rectangle, draw, fill=blue!15, minimum width=1.8cm, minimum height=0.6cm, font=\scriptsize},
+    mux/.style={trapezium, trapezium angle=70, draw, fill=yellow!20, minimum width=0.8cm, font=\tiny},
+    adder/.style={rectangle, draw, fill=green!20, minimum width=1.5cm, minimum height=0.5cm, font=\scriptsize},
+    critadder/.style={rectangle, draw=red, line width=2pt, fill=green!30, minimum width=1.5cm, minimum height=0.5cm, font=\scriptsize},
+    arrow/.style={-{Stealth}, thick},
+    dataarrow/.style={-{Stealth}, thick, blue!70},
+    critarrow/.style={-{Stealth}, thick, red, line width=1.5pt},
+    scale=0.85
+]
+
+% Input registers
+\node[reg] (A) at (0,4) {in\_a [381]};
+\node[reg] (B) at (3,4) {in\_b [381]};
+\node[reg] (M) at (6,4) {in\_m [381]};
+
+% B+M precomputation
+\node[adder] (bm_add) at (4.5,3) {B+M Adder};
+\node[reg] (BpM) at (4.5,2) {B\_plus\_M [385]};
+
+% O_sel MUX
+\node[mux, minimum width=2cm] (osel) at (2,1) {O\_sel MUX};
+
+% Main accumulator path - CRITICAL
+\node[reg] (C) at (-1,0) {C [385]};
+\node[critadder] (main_add) at (2,-0.5) {\textbf{C + O\_sel}};
+\node[reg] (shift) at (5,-0.5) {>>1 [385]};
+\node[reg] (result) at (5,-1.5) {result [381]};
+
+% Control signals
+\node[font=\tiny] at (-1.5,1) {a[i], q};
+
+% Arrows
+\draw[dataarrow] (B) -- node[right,font=\tiny]{385} (bm_add);
+\draw[dataarrow] (M) -- (bm_add);
+\draw[arrow] (bm_add) -- (BpM);
+\draw[dataarrow] (BpM) -- (osel);
+\draw[dataarrow] (B) -- ++(0,-1.5) -| (osel);
+\draw[dataarrow] (M) -- ++(0,-2.5) -| (osel);
+
+% Critical path highlighted in red
+\draw[critarrow] (C) -- node[above,font=\tiny,black]{385} (main_add);
+\draw[critarrow] (osel) -- node[right,font=\tiny,black]{385} (main_add);
+\draw[critarrow] (main_add) -- node[above,font=\tiny,black]{386} (shift);
+\draw[arrow] (shift) -- (result);
+\draw[arrow] (shift) -- ++(-3,0) |- (C);
+
+% Counter and control
+\node[reg, fill=orange!20] (cnt) at (-1,-1.5) {counter [9]};
+\draw[arrow] (A) -- ++(-2,0) |- node[left,font=\tiny]{a[counter]} (osel);
+
+% Critical path label
+\node[font=\scriptsize, red, align=center] at (2,-1.8) {\textbf{Critical Path}\\(385-bit carry chain)};
+
+\end{tikzpicture}
+\caption{Montgomery Multiplier datapath. \textcolor{red}{\textbf{Critical path}} through 385-bit adder highlighted.}
+\label{fig:mont_arch}
+\end{figure}
+
+\subsection{Modular Adder Datapath (4-cycle pipeline)}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    reg/.style={rectangle, draw, fill=blue!15, minimum width=1.5cm, minimum height=0.5cm, font=\scriptsize},
+    adder/.style={rectangle, draw, fill=green!20, minimum width=1.3cm, minimum height=0.5cm, font=\scriptsize},
+    mux/.style={trapezium, trapezium angle=70, draw, fill=yellow!20, minimum width=0.6cm, font=\tiny},
+    arrow/.style={-{Stealth}, thick},
+    scale=0.9
+]
+
+% Stage 1
+\node[reg] (a) at (0,2) {in\_a [381]};
+\node[reg] (b) at (0,1) {in\_b [381]};
+\node[adder] (s1) at (2,1.5) {$\pm$};
+\node[font=\tiny] at (2,2.1) {Stage 1};
+
+% Stage 2
+\node[reg] (p1) at (4,1.5) {P\_Res [382]};
+\node[font=\tiny] at (4,2.1) {Stage 2};
+
+% Stage 3
+\node[reg] (p2) at (6,1.5) {P2\_Res};
+\node[font=\tiny] at (6,2.1) {Stage 3};
+
+% Stage 4 - correction
+\node[adder] (corr) at (8,1.5) {$\pm M$};
+\node[reg] (out) at (10,1.5) {result [381]};
+\node[font=\tiny] at (8,2.1) {Stage 4};
+
+% Modulus input
+\node[reg] (m) at (0,0) {in\_m [381]};
+
+% Arrows
+\draw[arrow] (a) -- (s1);
+\draw[arrow] (b) -- (s1);
+\draw[arrow] (s1) -- node[above,font=\tiny]{382} (p1);
+\draw[arrow] (p1) -- (p2);
+\draw[arrow] (p2) -- (corr);
+\draw[arrow] (corr) -- node[above,font=\tiny]{381} (out);
+\draw[arrow] (m) -| (corr);
+
+\end{tikzpicture}
+\caption{Modular Adder 4-stage pipeline datapath. Correction stage adds/subtracts $M$ if needed.}
+\label{fig:modadd_arch}
+\end{figure}
+
+\subsection{EC Adder Datapath (Simplified)}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    reg/.style={rectangle, draw, fill=blue!15, minimum width=1.2cm, minimum height=0.5cm, font=\scriptsize},
+    comp/.style={rectangle, draw, fill=green!20, minimum width=1.5cm, minimum height=0.6cm, font=\scriptsize},
+    critcomp/.style={rectangle, draw=red, line width=2pt, fill=purple!20, minimum width=1.5cm, minimum height=0.6cm, font=\scriptsize, align=center},
+    arrow/.style={-{Stealth}, thick},
+    critarrow/.style={-{Stealth}, thick, red, line width=1.5pt},
+    scale=0.85
+]
+
+% Inputs
+\node[reg] (Xp) at (0,3) {Xp [381]};
+\node[reg] (Yp) at (1.5,3) {Yp [381]};
+\node[reg] (Zp) at (3,3) {Zp [381]};
+\node[reg] (Xq) at (5,3) {Xq [381]};
+\node[reg] (Yq) at (6.5,3) {Yq [381]};
+\node[reg] (Zq) at (8,3) {Zq [381]};
+
+% Computation units
+\node[critcomp] (mont) at (2,1.5) {Montgomery\\Mult (1x)};
+\node[comp] (mod1) at (5,1.5) {ModAdd 1};
+\node[comp] (mod2) at (7,1.5) {ModAdd 2};
+\node[comp] (mod3) at (9,1.5) {ModAdd 3};
+
+% Temp registers
+\node[reg, minimum width=3cm] (temps) at (5.5,0.5) {Temp Regs (t\_m0..t\_m11, t\_s0..t\_s15)};
+
+% Outputs
+\node[reg] (Xr) at (3,-0.5) {Xr [381]};
+\node[reg] (Yr) at (5.5,-0.5) {Yr [381]};
+\node[reg] (Zr) at (8,-0.5) {Zr [381]};
+
+% Arrows
+\draw[arrow] (Xp) -- (mont);
+\draw[arrow] (Yp) -- (mont);
+\draw[arrow] (Zp) -- (mont);
+\draw[critarrow] (mont) -- node[left,font=\tiny]{381} (temps);
+\draw[arrow] (mod1) -- (temps);
+\draw[arrow] (mod2) -- (temps);
+\draw[arrow] (mod3) -- (temps);
+\draw[arrow] (temps) -- (Xr);
+\draw[arrow] (temps) -- (Yr);
+\draw[arrow] (temps) -- (Zr);
+
+% FSM annotation
+\node[font=\tiny, align=center] at (10.5,1.5) {12-stage\\FSM};
+
+\end{tikzpicture}
+\caption{EC Adder datapath (projective coordinates). 1 Montgomery, 3 modular adders. \textcolor{red}{Critical path} through Montgomery.}
+\label{fig:ecadd_arch}
+\end{figure}
+
+\end{document}

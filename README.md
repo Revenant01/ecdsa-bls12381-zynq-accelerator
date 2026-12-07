@@ -34,7 +34,8 @@ All arithmetic is performed in projective coordinates over a 381-bit prime field
 │   │   ├── montgomery/     # 381-bit Montgomery multiplier
 │   │   ├── ec/             # EC point adder (projective) and scalar multiplier
 │   │   └── top/            # ECDSA top-level, AXI interfacer, DMA controller
-│   ├── tb/                 # Verilog testbenches for each module
+│   ├── tb/                 # self-checking testbenches, unit level up to full verify (tb_calc_ecdsa.v)
+│   ├── run_sim.sh          # runs them all with Icarus/Verilator, no Vivado needed
 │   ├── tcl/                # Vivado scripts: project build, block designs, constraints, optimization settings
 │   ├── wcfg/               # waveform layout for the system testbench
 │   ├── export/             # ecdsa_project_wrapper.xsa (hardware platform incl. bitstream) for Vitis/SDK
@@ -48,12 +49,14 @@ All arithmetic is performed in projective coordinates over a 381-bit prime field
 │   ├── SW.py               # SW-only reference ECDSA implementation
 │   ├── HW.py               # HW-accurate reference (bit-serial Montgomery)
 │   ├── testvectors.py      # CLI entry point for test vector generation
+│   ├── gen_tb_calc_ecdsa.py # writes hw/tb/tb_calc_ecdsa.v (valid + tampered signatures)
 │   ├── software_tv.py      # Basic SW test vector generator (add/mul/mont)
 │   └── generated/
 │       └── testvector.c    # ⚠️ AUTO-GENERATED — do not edit manually.
 │                           #   Regenerate with: python testvectors.py ECDSA_verify <seed>
 └── docs/
-    └── optimization.txt    # Optimization log (cycle counts, WNS, resource usage)
+    ├── optimization.txt    # Optimization log (cycle counts, WNS, resource usage)
+    └── report/             # final report and slides (LaTeX + PDF)
 ```
 
 ---
@@ -64,7 +67,7 @@ All arithmetic is performed in projective coordinates over a 381-bit prime field
 interfacer.v          AXI-Lite CSR (8×32-bit regs) + AXI Full DMA (1024-bit bus)
 └── ecdsa.v           Top-level FSM: sequences 13 DMA RX transfers, triggers
     │                 computation, then 15 DMA TX transfers back to PS memory
-    └── calc_ecdsa.v  Orchestrates 4 EC scalar mults + 1 EC add + 2 Montgomery mults
+    └── calc_ecdsa.v  Runs 3 EC scalar mults + 1 EC add (one shared ec_mult, in sequence) + 2 Montgomery mults
         ├── ec_mult.v            Double-and-add scalar multiplier (255-bit scalar)
         │   └── ec_adder_v3.v   15-stage projective point adder (handles point at ∞)
         │       ├── modadder ×3  4-cycle pipelined modular add/subtract (381-bit)
@@ -80,8 +83,8 @@ interfacer.v          AXI-Lite CSR (8×32-bit regs) + AXI Full DMA (1024-bit bus
 | `modadder.v` | 381-bit modular add/subtract | 4 cycles |
 | `montgomery.v` | 381-bit Montgomery multiplication | ~386 cycles |
 | `ec_adder_v3.v` | Projective EC point addition (a=0 curve) | ~4,665 cycles |
-| `ec_mult.v` | EC scalar multiplication (double-and-add) | ~1,860,541 cycles |
-| `calc_ecdsa.v` | Full ECDSA verify computation | ~4× ec_mult |
+| `ec_mult.v` | EC scalar multiplication (double-and-add) | 1.68M–1.86M cycles (depends on the scalar) |
+| `calc_ecdsa.v` | Full ECDSA verify computation | ~5.4M cycles ≈ 54 ms @ 100 MHz |
 | `interfacer.v` | AXI-Lite CSR + AXI Full DMA bridge | — |
 | `ecdsa.v` | Top-level DMA FSM + ECDSA controller | — |
 
@@ -153,9 +156,39 @@ See [`docs/optimization.txt`](docs/optimization.txt) for the full iteration hist
 | `ec_adder_v3.v` | 9,259 cycles | 4,665 cycles | ~2× |
 | `ec_mult.v` | 3,694,345 cycles | 1,860,541 cycles | ~2× |
 
-The main optimization was reducing the modular adder from a sequential FSM to a **3-stage pipelined design**, which halved the EC adder latency and propagated up to halve the overall scalar multiplication time.
+The main optimization was reducing the modular adder from a sequential FSM to a **pipelined design**, which halved the EC adder latency and propagated up to halve the overall scalar multiplication time.
 
 ---
+
+## Simulation
+
+No Vivado needed: Icarus Verilog runs the unit tests and Verilator runs the multi-million-cycle ones.
+
+```sh
+hw/run_sim.sh              # all testbenches, about 1 minute
+hw/run_sim.sh calc_ecdsa   # one testbench
+```
+
+| Testbench | What it checks | Result |
+|---|---|---|
+| `tb_adder`, `tb_modadder` | 384-bit add/sub, modular add/sub | 4/4, 4/4 |
+| `tb_montgomery` | Montgomery product | 1/1 |
+| `tb_ec_adder` | point addition incl. point at infinity and doubling | 21/21, 4,665 cycles each |
+| `tb_ec_mult` | scalar multiplication, 10 random scalars | 10/10, 1.68M–1.86M cycles |
+| `tb_calc_ecdsa` | full verify: 3 valid signatures accepted; tampered `s`, tampered message and wrong public key rejected | 6/6, ~5.4M cycles (≈54 ms) |
+
+EC results are compared as projective points (`X1·Z2 = X2·Z1`, `Y1·Z2 = Y2·Z1` mod p), because the
+same point has many `(X:Y:Z)` representations. The full-verify time matches the 51–56 ms measured on
+the board; `sw/main.c` reports it in ARM CPU cycles (~34M).
+
+## Security notes
+
+- **Not constant time.** `ec_mult` skips leading zeros and only adds on 1-bits, so its latency
+  depends on the scalar (1.68M–1.86M cycles above). This is acceptable for verification, where every
+  input is public. A signer would need a constant-time ladder (e.g. Montgomery ladder).
+- **x-coordinate comparison.** The final check compares only x(C) with x(s·K) (`C_z·D_x = D_z·C_x`), as
+  ECDSA does, so the point −K is accepted in place of K. This is the usual ECDSA malleability.
+- This is a course project: inputs are not validated as curve points and there is no fault protection.
 
 ## How to Reproduce
 
