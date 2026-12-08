@@ -55,8 +55,11 @@ module ec_mult #(
 
   wire bit_idx_zero = (bit_idx_q == {WIDTH_i{1'b0}});
   // OPT-06 (Shamir's trick): one doubling chain for both scalars; per bit pair add P, Q or P+Q
-  wire kb  = k_reg[bit_idx_q];
-  wire k2b = k2_reg[bit_idx_q];
+  // OPT-06b: k and k2 shift left once per bit, so the current bit is always the top bit
+  // (k_reg[bit_idx_q] was a 255-to-1 mux driving the 1,143-bit operand select). bit_idx_q
+  // now only counts down to the end of the loop.
+  wire kb  = k_reg[WIDTH_k-1];
+  wire k2b = k2_reg[WIDTH_k-1];
 
   ec_adder_v3 #(
       .WIDTH_p(WIDTH_p)
@@ -152,6 +155,8 @@ module ec_mult #(
             if (bit_idx_zero) state_q <= s_DONE;
             else begin
               bit_idx_q <= bit_idx_q - 1;
+              k_reg     <= k_reg << 1;
+              k2_reg    <= k2_reg << 1;
               state_q   <= s_CHK1S;
             end
           end
@@ -174,6 +179,8 @@ module ec_mult #(
               if (bit_idx_zero) state_q <= s_DONE;
               else begin
                 bit_idx_q <= bit_idx_q - 1;
+                k_reg     <= k_reg << 1;
+                k2_reg    <= k2_reg << 1;
                 state_q   <= s_DOUBLE;
               end
             end
@@ -198,6 +205,8 @@ module ec_mult #(
             if (bit_idx_zero) state_q <= s_DONE;
             else begin
               bit_idx_q <= bit_idx_q - 1;
+              k_reg     <= k_reg << 1;
+              k2_reg    <= k2_reg << 1;
               state_q   <= s_DOUBLE;
             end
           end
