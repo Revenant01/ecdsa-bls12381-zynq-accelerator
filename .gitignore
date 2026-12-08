@@ -8,6 +8,9 @@
 *.jou
 *.str
 *.pb
+*.rpt
+*.txt
+
 
 # Vivado generated directories
 .Xil/
