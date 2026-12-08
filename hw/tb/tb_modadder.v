@@ -57,6 +57,16 @@ module tb_modadder();
      resetn = 1;
   end
 
+  // Cycle counter, same method as tb_montgomery: clock edges since reset
+  integer cycle_count;
+  integer start_cycle;
+  always @(posedge clk or negedge resetn) begin
+    if (!resetn)
+      cycle_count <= 0;
+    else
+      cycle_count <= cycle_count + 1;
+  end
+
   task perform_add;
     input [380:0] a;
     input [380:0] b;
@@ -67,9 +77,11 @@ module tb_modadder();
       in_m <= m;
       start <= 1'd1;
       subtract <= 1'd0;
+      start_cycle = cycle_count;
       #`CLK_PERIOD;
       start <= 1'd0;
       wait (done==1);
+      $display("cycles for add = %0d", cycle_count - start_cycle);
       #`CLK_PERIOD;
     end
   endtask
@@ -84,9 +96,11 @@ module tb_modadder();
       in_m <= m;
       start <= 1'd1;
       subtract <= 1'd1;
+      start_cycle = cycle_count;
       #`CLK_PERIOD;
       start <= 1'd0;
       wait (done==1);
+      $display("cycles for sub = %0d", cycle_count - start_cycle);
       #`CLK_PERIOD;
     end
   endtask
