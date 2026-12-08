@@ -10,7 +10,7 @@ module tb_calc_ecdsa ();
   reg [254:0] m, s, r;
   wire [380:0] Qx, Qy, Qz, Lx, Ly, Lz, Cx, Cy, Cz, Dx, Dy, Dz, LHS, RHS;
   wire done, busy, valid;
-  integer cycles, fails = 0;
+  integer cycles, start_cycle, fails = 0;
 
   calc_ecdsa dut (
                .clk(clk),
@@ -57,7 +57,7 @@ module tb_calc_ecdsa ();
         gx, gy, gz, mm, kx, ky, kz, ss, px, py, pz, rr
       };
       @(posedge clk) start <= 1;
-      cycles <= 0;
+      start_cycle = cycles;  // snapshot instead of resetting: a reset here races the free-running counter
       @(posedge clk) start <= 0;
       @(posedge clk) wait (done);
       if (valid === expect_valid)
@@ -65,8 +65,8 @@ module tb_calc_ecdsa ();
             "PASS  %-24s verdict=%s  cycles=%0d (%0.2f ms @100MHz)",
             name,
             valid ? "ACCEPT" : "REJECT",
-            cycles,
-            cycles / 1.0e5
+            cycles - start_cycle,
+            (cycles - start_cycle) / 1.0e5
           );
       else
       begin
