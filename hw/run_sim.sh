@@ -7,24 +7,27 @@ set -euo pipefail
 cd "$(dirname "$0")"
 OUT=${OUT:-/tmp/ecdsa_sim}; mkdir -p "$OUT"
 
-declare -A RTL=(
-  [adder]="rtl/adder/adder.v"
-  [modadder]="rtl/adder/modadder.v"
-  [montgomery]="rtl/montgomery/montgomery.v"
-  [ec_adder]="rtl/adder/modadder.v rtl/montgomery/montgomery.v rtl/ec/ec_adder_v3.v"
-  [ec_mult]="rtl/adder/modadder.v rtl/montgomery/montgomery.v rtl/ec/ec_adder_v3.v rtl/ec/ec_mult.v"
-  [calc_ecdsa]="rtl/adder/modadder.v rtl/montgomery/montgomery.v rtl/ec/ec_adder_v3.v rtl/ec/ec_mult.v rtl/top/calc_ecdsa.v"
-)
+rtl() {  # bash 3.2 (macOS) has no associative arrays
+  local A=rtl/adder/modadder.v M=rtl/montgomery/montgomery.v E=rtl/ec/ec_adder_v3.v
+  case $1 in
+    adder) echo rtl/adder/adder.v;;
+    modadder) echo $A;;
+    montgomery) echo $M;;
+    ec_adder) echo $A $M $E;;
+    ec_mult) echo $A $M $E rtl/ec/ec_mult.v;;
+    calc_ecdsa) echo $A $M $E rtl/ec/ec_mult.v rtl/top/calc_ecdsa.v;;
+  esac
+}
 ORDER="adder modadder montgomery ec_adder ec_mult calc_ecdsa"
 fail=0
 for t in ${1:-$ORDER}; do
   log="$OUT/tb_$t.log"
   if [[ $t == ec_mult || $t == calc_ecdsa ]]; then
     verilator --binary --timing -Wno-fatal -Wno-lint -Wno-style -j 4 --top-module "tb_$t" \
-      -Mdir "$OUT/vl_$t" "tb/tb_$t.v" ${RTL[$t]} > "$OUT/build_$t.log" 2>&1
+      -Mdir "$OUT/vl_$t" "tb/tb_$t.v" $(rtl $t) > "$OUT/build_$t.log" 2>&1
     (cd "$OUT" && "./vl_$t/Vtb_$t") > "$log" 2>&1
   else
-    iverilog -g2012 -o "$OUT/tb_$t" "tb/tb_$t.v" ${RTL[$t]}
+    iverilog -g2012 -o "$OUT/tb_$t" "tb/tb_$t.v" $(rtl $t)
     (cd "$OUT" && vvp -n "./tb_$t") > "$log" 2>&1
   fi
   # adder/modadder/montgomery tbs print "error = <expected - result>"; the others print PASS/FAIL
