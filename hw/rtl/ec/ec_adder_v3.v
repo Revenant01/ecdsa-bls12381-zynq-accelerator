@@ -7,6 +7,7 @@ module ec_adder_v3 #(
 
     // input control
     input wire i_start,
+    input wire i_double,  // OPT-07v2: 1 = R = 2P with the 8-product doubling sequence (Q = P)
 
     // curve modulus (p)
     input wire [WIDTH_p-1 : 0] i_p,
@@ -185,6 +186,38 @@ module ec_adder_v3 #(
   localparam s_SCHK   = 6'd32;
   localparam s_SINF   = 6'd32;
 
+  // OPT-07v2: doubling, Renes-Costello-Batina 2016 Alg. 9 (a = 0, b3 = 12), 8 Montgomery products
+  // instead of the complete addition's 12. Generated from the schedule table in
+  // scripts/model_dbl_opt07v2.py, which checks that every operand and destination below is a
+  // connection the addition sequence already has (no new 381-bit mux inputs) and simulates it.
+  // t_s6 and t_s8 are used as zero operands: IDLE clears them and the doubling never writes them.
+  localparam s_D1 = 6'd33,
+             s_WD1 = 6'd34,
+             s_D2 = 6'd35,
+             s_WD2 = 6'd36,
+             s_D3 = 6'd37,
+             s_WD3 = 6'd38,
+             s_D4 = 6'd39,
+             s_WD4 = 6'd40,
+             s_D5 = 6'd41,
+             s_WD5 = 6'd42,
+             s_D6 = 6'd43,
+             s_WD6 = 6'd44,
+             s_D7 = 6'd45,
+             s_WD7 = 6'd46,
+             s_D8 = 6'd47,
+             s_WD8 = 6'd48,
+             s_D9 = 6'd49,
+             s_WD9 = 6'd50,
+             s_D10 = 6'd51,
+             s_WD10 = 6'd52,
+             s_D11 = 6'd53,
+             s_WD11 = 6'd54,
+             s_D12 = 6'd55,
+             s_WD12 = 6'd56,
+             s_D13 = 6'd57,
+             s_WD13 = 6'd58;
+
 
   wire modd13_done = w_modaddSub1_done && w_modaddSub2_done && w_modaddSub3_done;
 
@@ -247,7 +280,7 @@ module ec_adder_v3 #(
             p_inf <= ({i_Xp, i_Yp, i_Zp} == {381'd0, 381'd1, 381'd0}) ? 1'b1 : 1'b0;
             q_inf <= ({i_Xq, i_Yq, i_Zq} == {381'd0, 381'd1, 381'd0}) ? 1'b1 : 1'b0;
 
-            state_q <= s_STG1;
+            state_q <= i_double ? s_D1 : s_STG1;
           end else begin
             state_q <= s_IDLE;
           end
@@ -770,6 +803,232 @@ module ec_adder_v3 #(
           end
         end
 
+
+        // ---------------- OPT-07v2 doubling: R = 2P ----------------
+        s_D1: begin
+          r_montMul1_start_q <= 1'b1;
+          {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {r_Zp, r_Zq, r_p};
+          state_q <= s_WD1;
+        end
+        s_WD1: begin
+          r_montMul1_start_q <= 1'b0;
+          if (w_montMul1_done) begin
+            t_m2 <= w_montMul1_res;
+            state_q <= s_D2;
+          end
+        end
+
+        s_D2: begin
+          r_montMul1_start_q <= 1'b1;
+          {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {r_Yp, r_Yq, r_p};
+          r_modaddSub2_start_q <= 1'b1;
+          {r_modaddSub2_a_q, r_modaddSub2_b_q, r_modaddSub2_m_q, r_modaddSub2_sub_q} <= {t_m2, t_m2, r_p, 1'b0};
+          state_q <= s_WD2;
+        end
+        s_WD2: begin
+          r_montMul1_start_q <= 1'b0;
+          r_modaddSub2_start_q <= 1'b0;
+          if (w_montMul1_done) begin
+            t_m1 <= w_montMul1_res;
+            t_2m2 <= w_modaddSub2_res;
+            state_q <= s_D3;
+          end
+        end
+
+        s_D3: begin
+          r_montMul1_start_q <= 1'b1;
+          {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {r_Yp, r_Zq, r_p};
+          r_modaddSub2_start_q <= 1'b1;
+          {r_modaddSub2_a_q, r_modaddSub2_b_q, r_modaddSub2_m_q, r_modaddSub2_sub_q} <= {t_2m2, t_2m2, r_p, 1'b0};
+          r_modaddSub3_start_q <= 1'b1;
+          {r_modaddSub3_a_q, r_modaddSub3_b_q, r_modaddSub3_m_q, r_modaddSub3_sub_q} <= {t_m1, t_s6, r_p, 1'b0};
+          state_q <= s_WD3;
+        end
+        s_WD3: begin
+          r_montMul1_start_q <= 1'b0;
+          r_modaddSub2_start_q <= 1'b0;
+          r_modaddSub3_start_q <= 1'b0;
+          if (w_montMul1_done) begin
+            t_m5 <= w_montMul1_res;
+            t_4m2 <= w_modaddSub2_res;
+            t_s10 <= w_modaddSub3_res;
+            state_q <= s_D4;
+          end
+        end
+
+        s_D4: begin
+          r_montMul1_start_q <= 1'b1;
+          {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {r_Xp, r_Yq, r_p};
+          r_modaddSub2_start_q <= 1'b1;
+          {r_modaddSub2_a_q, r_modaddSub2_b_q, r_modaddSub2_m_q, r_modaddSub2_sub_q} <= {t_4m2, t_4m2, r_p, 1'b0};
+          r_modaddSub3_start_q <= 1'b1;
+          {r_modaddSub3_a_q, r_modaddSub3_b_q, r_modaddSub3_m_q, r_modaddSub3_sub_q} <= {t_s10, t_s10, r_p, 1'b0};
+          r_modaddSub1_start_q <= 1'b1;
+          {r_modaddSub1_a_q, r_modaddSub1_b_q, r_modaddSub1_m_q, r_modaddSub1_sub_q} <= {t_m5, t_s8, r_p, 1'b0};
+          state_q <= s_WD4;
+        end
+        s_WD4: begin
+          r_montMul1_start_q <= 1'b0;
+          r_modaddSub2_start_q <= 1'b0;
+          r_modaddSub3_start_q <= 1'b0;
+          r_modaddSub1_start_q <= 1'b0;
+          if (w_montMul1_done) begin
+            t_m6 <= w_montMul1_res;
+            t_8m2 <= w_modaddSub2_res;
+            t_2s10 <= w_modaddSub3_res;
+            t_s12 <= w_modaddSub1_res;
+            state_q <= s_D5;
+          end
+        end
+
+        s_D5: begin
+          r_modaddSub2_start_q <= 1'b1;
+          {r_modaddSub2_a_q, r_modaddSub2_b_q, r_modaddSub2_m_q, r_modaddSub2_sub_q} <= {t_8m2, t_4m2, r_p, 1'b0};
+          r_modaddSub3_start_q <= 1'b1;
+          {r_modaddSub3_a_q, r_modaddSub3_b_q, r_modaddSub3_m_q, r_modaddSub3_sub_q} <= {t_2s10, t_2s10, r_p, 1'b0};
+          r_modaddSub1_start_q <= 1'b1;
+          {r_modaddSub1_a_q, r_modaddSub1_b_q, r_modaddSub1_m_q, r_modaddSub1_sub_q} <= {t_m6, t_s8, r_p, 1'b0};
+          state_q <= s_WD5;
+        end
+        s_WD5: begin
+          r_modaddSub2_start_q <= 1'b0;
+          r_modaddSub3_start_q <= 1'b0;
+          r_modaddSub1_start_q <= 1'b0;
+          if (modd13_done) begin
+            t_s4 <= w_modaddSub2_res;
+            t_4s10 <= w_modaddSub3_res;
+            t_s3 <= w_modaddSub1_res;
+            state_q <= s_D6;
+          end
+        end
+
+        s_D6: begin
+          r_modaddSub2_start_q <= 1'b1;
+          {r_modaddSub2_a_q, r_modaddSub2_b_q, r_modaddSub2_m_q, r_modaddSub2_sub_q} <= {t_8m2, t_4m2, r_p, 1'b0};
+          r_modaddSub3_start_q <= 1'b1;
+          {r_modaddSub3_a_q, r_modaddSub3_b_q, r_modaddSub3_m_q, r_modaddSub3_sub_q} <= {t_4s10, t_4s10, r_p, 1'b0};
+          state_q <= s_WD6;
+        end
+        s_WD6: begin
+          r_modaddSub2_start_q <= 1'b0;
+          r_modaddSub3_start_q <= 1'b0;
+          if (w_modaddSub2_done) begin
+            t_12m2 <= w_modaddSub2_res;
+            t_s9 <= w_modaddSub3_res;
+            state_q <= s_D7;
+          end
+        end
+
+        s_D7: begin
+          r_montMul1_start_q <= 1'b1;
+          {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {t_s4, t_s9, r_p};
+          r_modaddSub2_start_q <= 1'b1;
+          {r_modaddSub2_a_q, r_modaddSub2_b_q, r_modaddSub2_m_q, r_modaddSub2_sub_q} <= {t_8m2, t_4m2, r_p, 1'b0};
+          r_modaddSub1_start_q <= 1'b1;
+          {r_modaddSub1_a_q, r_modaddSub1_b_q, r_modaddSub1_m_q, r_modaddSub1_sub_q} <= {t_m1, t_12m2, r_p, 1'b0};
+          state_q <= s_WD7;
+        end
+        s_WD7: begin
+          r_montMul1_start_q <= 1'b0;
+          r_modaddSub2_start_q <= 1'b0;
+          r_modaddSub1_start_q <= 1'b0;
+          if (w_montMul1_done) begin
+            t_m8 <= w_montMul1_res;
+            t_2m2 <= w_modaddSub2_res;
+            t_s11 <= w_modaddSub1_res;
+            state_q <= s_D8;
+          end
+        end
+
+        s_D8: begin
+          r_montMul1_start_q <= 1'b1;
+          {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {t_s12, t_s9, r_p};
+          r_modaddSub2_start_q <= 1'b1;
+          {r_modaddSub2_a_q, r_modaddSub2_b_q, r_modaddSub2_m_q, r_modaddSub2_sub_q} <= {t_2m2, t_2m2, r_p, 1'b0};
+          state_q <= s_WD8;
+        end
+        s_WD8: begin
+          r_montMul1_start_q <= 1'b0;
+          r_modaddSub2_start_q <= 1'b0;
+          if (w_montMul1_done) begin
+            t_m4 <= w_montMul1_res;
+            t_4m2 <= w_modaddSub2_res;
+            state_q <= s_D9;
+          end
+        end
+
+        s_D9: begin
+          r_modaddSub2_start_q <= 1'b1;
+          {r_modaddSub2_a_q, r_modaddSub2_b_q, r_modaddSub2_m_q, r_modaddSub2_sub_q} <= {t_2m2, t_4m2, r_p, 1'b0};
+          state_q <= s_WD9;
+        end
+        s_WD9: begin
+          r_modaddSub2_start_q <= 1'b0;
+          if (w_modaddSub2_done) begin
+            t_12m2 <= w_modaddSub2_res;
+            state_q <= s_D10;
+          end
+        end
+
+        s_D10: begin
+          r_modaddSub1_start_q <= 1'b1;
+          {r_modaddSub1_a_q, r_modaddSub1_b_q, r_modaddSub1_m_q, r_modaddSub1_sub_q} <= {t_m1, t_12m2, r_p, 1'b1};
+          state_q <= s_WD10;
+        end
+        s_WD10: begin
+          r_modaddSub1_start_q <= 1'b0;
+          if (w_modaddSub1_done) begin
+            t_s0 <= w_modaddSub1_res;
+            state_q <= s_D11;
+          end
+        end
+
+        s_D11: begin
+          r_montMul1_start_q <= 1'b1;
+          {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {t_s0, t_s11, r_p};
+          state_q <= s_WD11;
+        end
+        s_WD11: begin
+          r_montMul1_start_q <= 1'b0;
+          if (w_montMul1_done) begin
+            t_m9 <= w_montMul1_res;
+            state_q <= s_D12;
+          end
+        end
+
+        s_D12: begin
+          r_montMul1_start_q <= 1'b1;
+          {r_montMul1_a_q, r_montMul1_b_q, r_montMul1_m_q} <= {t_s0, t_s3, r_p};
+          state_q <= s_WD12;
+        end
+        s_WD12: begin
+          r_montMul1_start_q <= 1'b0;
+          if (w_montMul1_done) begin
+            t_m0 <= w_montMul1_res;
+            state_q <= s_D13;
+          end
+        end
+
+        s_D13: begin
+          r_modaddSub1_start_q <= 1'b1;
+          {r_modaddSub1_a_q, r_modaddSub1_b_q, r_modaddSub1_m_q, r_modaddSub1_sub_q} <= {t_m0, t_m0, r_p, 1'b0};
+          r_modaddSub2_start_q <= 1'b1;
+          {r_modaddSub2_a_q, r_modaddSub2_b_q, r_modaddSub2_m_q, r_modaddSub2_sub_q} <= {t_m8, t_m9, r_p, 1'b0};
+          r_modaddSub3_start_q <= 1'b1;
+          {r_modaddSub3_a_q, r_modaddSub3_b_q, r_modaddSub3_m_q, r_modaddSub3_sub_q} <= {t_m4, t_s6, r_p, 1'b0};
+          state_q <= s_WD13;
+        end
+        s_WD13: begin
+          r_modaddSub1_start_q <= 1'b0;
+          r_modaddSub2_start_q <= 1'b0;
+          r_modaddSub3_start_q <= 1'b0;
+          if (modd13_done) begin
+            t_Sx <= w_modaddSub1_res;
+            t_Sy <= w_modaddSub2_res;
+            t_Sz <= w_modaddSub3_res;
+            state_q <= s_DONE;
+          end
+        end
 
         s_DONE: begin
           o_done <= 1'b1;

@@ -51,6 +51,7 @@ module tb_ec_adder();
                 .clk     (clk     ),
                 .resetn  (resetn  ),
                 .i_start (i_start ),
+                .i_double(1'b0),  // these vectors test the complete addition
                 .i_p     (i_p     ),
                 .i_Xp    (i_Xp    ),
                 .i_Yp    (i_Yp    ),
