@@ -23,16 +23,27 @@ within run-to-run noise; compare Fmax with a tighter constraint (e.g. 8 ns).
 
 | ID | Name | Module | Change | Goal | Verify cycles | Vivado | Commit |
 |---|---|---|---|---|---|---|---|
-| OPT-01 | `mont-control-only-reset` | montgomery.v | Async reset on all registers → sync reset on `state`/`done` only; datapath (≈1,930 FF per instance, 2 instances) unreset | Area, routing | 5,413,359 (unchanged) | LUT 2,396, FF 2,717, WNS +0.005 ns | 23acd74 |
-| OPT-02 | `mont-final-pipe` | montgomery.v | Final C − M and its borrow registered in FINAL, result selected in new state FINAL2; removes the carry chain → 381-bit mux path (old critical path). Montgomery 386 → 387, EC add 4,665 → 4,677 cycles; +382 FF per instance | Frequency | 5,427,281 (+0.26%) | LUT 2,249, FF 3,099, WNS +0.162 ns | 1ccf026 |
+| OPT-01 | `mont-control-only-reset` | montgomery.v | Async reset on all registers → sync reset on `state`/`done` only; datapath (≈1,930 FF per instance, 2 instances) unreset | Area, routing | 5,413,359 (unchanged) | LUT 2,396 (−296), FF 2,717; FDCE 1,945 → 0, FDRE 763 → 2,715; WNS +0.005 ns | 23acd74 |
+| OPT-02 | `mont-final-pipe` | montgomery.v | Final C − M and its borrow registered in FINAL, result selected in new state FINAL2; removes the carry chain → 381-bit mux path (old critical path). Montgomery 386 → 387, EC add 4,665 → 4,677 cycles; +382 FF per instance | Frequency | 5,427,281 (+0.26%) | LUT 2,249, FF 3,099, WNS +0.162 ns; at 8 ns: Fmax 108.8 MHz | 1ccf026 |
+
+### Findings from the reports
+
+- OPT-01: the LUT saving comes from the flip-flop type. With the async reset every datapath flop was
+  an FDCE whose CLR pin was taken by `resetn`, so the design's own clears (`C <= 0` on start, `add_a <= 0`
+  in SETUP) were built in LUTs. As FDRE they use the flop's synchronous reset pin.
+- The standalone critical path is not the carry chain: in the baseline, OPT-01 and the 8 ns OPT-02 run it
+  is `counter`/`in_a` → `add_b`, 9 levels of LUT6/MUXF7 with ~80% routing delay. `in_a[counter]` and
+  `in_a[next_counter]` are 381-to-1 multiplexers indexed by the loop counter. The carry-chain loop path
+  (`add_sub` → 385-bit adder → `add_a`, 35 levels, 32 CARRY4) is a close second at ~9.5 ns.
 
 ## Planned
 
 | ID | Name | Module | Idea | Goal |
 |---|---|---|---|---|
-| OPT-03 | `mont-carry-save` | montgomery.v | Keep C as sum + carry in the loop, one carry-propagate add at the end | Frequency |
-| OPT-04 | `mont-radix4` | montgomery.v | Two bits of A per cycle (≈191 iterations) | Cycles |
-| OPT-05 | `modadd-parallel-select` | modadder.v | Compute a±b and a±b∓q together, select by borrow (4 → 2 cycles) | Area, cycles |
+| OPT-03 | `mont-a-shiftreg` | montgomery.v | Load A into a shift register and shift right each iteration: a_i = A[0], next a_i = A[1]; removes the two 381-to-1 muxes (+381 FF) | Frequency |
+| OPT-04 | `mont-carry-save` | montgomery.v | Keep C as sum + carry in the loop, one carry-propagate add at the end | Frequency |
+| OPT-05 | `mont-radix4` | montgomery.v | Two bits of A per cycle (≈191 iterations) | Cycles |
+| OPT-06 | `modadd-parallel-select` | modadder.v | Compute a±b and a±b∓q together, select by borrow (4 → 2 cycles) | Area, cycles |
 
 Vivado column: "not rerun" means only simulation was done. Measure each OPT with
 `hw/run_eval.sh 10 xc7z020clg400-1 opt-NN`, which synthesizes and implements every module on its own
