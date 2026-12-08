@@ -40,6 +40,7 @@ module ec_mult #(
 
   reg [3:0] state_q;
   reg ec_adder_start_q;
+  reg ec_adder_double_q;  // OPT-07: 1 in DOUBLE (8-product sequence), 0 for additions
   reg [WIDTH_p-1:0] ec_adder_Xp_q, ec_adder_Yp_q, ec_adder_Zp_q;
   reg [WIDTH_p-1:0] ec_adder_Xq_q, ec_adder_Yq_q, ec_adder_Zq_q;
   reg [WIDTH_p-1:0] ec_adder_p_q;
@@ -67,6 +68,7 @@ module ec_mult #(
       .clk(clk),
       .resetn(resetn),
       .i_start(ec_adder_start_q),
+      .i_double(ec_adder_double_q),
       .i_p(ec_adder_p_q),
       .i_Xp(ec_adder_Xp_q),
       .i_Yp(ec_adder_Yp_q),
@@ -119,6 +121,7 @@ module ec_mult #(
           {ec_adder_Xp_q, ec_adder_Yp_q, ec_adder_Zp_q} <= {P_x, P_y, P_z};
           {ec_adder_Xq_q, ec_adder_Yq_q, ec_adder_Zq_q} <= {Q_x, Q_y, Q_z};
           ec_adder_start_q <= 1;
+          ec_adder_double_q <= 0;
           state_q <= s_WADD;
         end
 
@@ -135,6 +138,7 @@ module ec_mult #(
           {ec_adder_Xp_q, ec_adder_Yp_q, ec_adder_Zp_q} <= {P_x, P_y, P_z};
           {ec_adder_Xq_q, ec_adder_Yq_q, ec_adder_Zq_q} <= {Q_x, Q_y, Q_z};
           ec_adder_start_q <= 1;
+          ec_adder_double_q <= 0;
           state_q <= s_WPRE;
         end
 
@@ -166,6 +170,7 @@ module ec_mult #(
           {ec_adder_Xp_q, ec_adder_Yp_q, ec_adder_Zp_q} <= {R_x, R_y, R_z};
           {ec_adder_Xq_q, ec_adder_Yq_q, ec_adder_Zq_q} <= {R_x, R_y, R_z};
           ec_adder_start_q <= 1;
+          ec_adder_double_q <= 1;
           state_q <= s_WAIT_DOUBLE;
         end
 
@@ -195,6 +200,7 @@ module ec_mult #(
             default: {ec_adder_Xq_q, ec_adder_Yq_q, ec_adder_Zq_q} <= {PQ_x, PQ_y, PQ_z};
           endcase
           ec_adder_start_q <= 1;
+          ec_adder_double_q <= 0;
           state_q <= s_WAIT_ADD;
         end
 
