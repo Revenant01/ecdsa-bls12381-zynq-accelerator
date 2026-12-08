@@ -30,6 +30,7 @@ within run-to-run noise; compare Fmax with a tighter constraint (e.g. 8 ns).
 | OPT-06 | `ecmult-shamir` | ec_mult.v, calc_ecdsa.v | Shamir's trick: ec_mult takes a second scalar and computes k·P + k2·Q in one doubling chain (adds P, Q or precomputed P+Q per bit pair); C = m·G + r·P in one call, separate Q, L and Q+L removed | Cycles | **3,897,564 (−28.2% vs OPT-03)**, 39.0 ms | 8 ns: calc_ecdsa 96.2 MHz (from 101.8), LUT 31,643 (+1,271), FF 59,806 (−2,878); verify time at Fmax 53.3 → 40.5 ms (−24%). New path: k_reg[bit_idx] → operand mux → ec_adder_*q (8 levels, −1.96 ns) | db7626a |
 | OPT-06b | `ecmult-k-shiftreg` | ec_mult.v | k and k2 shift left once per bit; current bit = top bit instead of `k_reg[bit_idx_q]` (255-to-1 muxes driving the 1,143-bit operand select). No extra FF | Frequency | 3,897,564 (unchanged) | 8 ns: calc_ecdsa 102.1 MHz (from 96.2), LUT 31,994 (+351), FF 59,805; ec_mult 104.8 → 110.3 MHz. With OPT-06: same clock as OPT-03 (101.8), verify 53.3 → 38.2 ms (−28%) | 729f176 |
 | OPT-07 | `ecadd-dedicated-double` | ec_adder_v3.v, ec_mult.v | Doubling sequence with 8 Montgomery products (RCB Alg. 9, a = 0) selected by `i_double`; reuses the adder's datapath and temporaries. Doubling 4,677 → ~3,119 cycles. Model: scripts/model_dbl_opt07.py | Cycles | **3,107,596 (−20.3%)** | **Reverted**: 8 ns ec_adder LUT 22,282 → 36,407 (+63%), ec_mult 104.4 MHz, ec_mult time −16.8%. ~20 new 381-bit mux connections; too big for the device | f64562a |
+| OPT-07v2 | `ecadd-double-reuse` | ec_adder_v3.v, ec_mult.v | Same 8-product doubling, scheduled on existing connections only (P = Q pairs, x + 0 copies via zero temporaries, the addition's ×2 chains); connection inventory unchanged. Schedule + checker: scripts/model_dbl_opt07v2.py | Cycles | **3,113,704 (−20.1%)** | not rerun | 182ef02 |
 
 ### Findings from the reports
 
@@ -53,7 +54,6 @@ Ordered by expected effect on verify time (estimates from operation counts).
 | ID | Name | Module | Idea | Goal |
 |---|---|---|---|---|
 | OPT-05 | `verify-range-check` | calc_ecdsa.v | Reject s, r outside [1, n−1] and Cz = 0 or Dz = 0 (closes the s = 0 forgery); deferred | Correctness |
-| OPT-07v2 | `ecadd-double-reuse` | ec_adder_v3.v, ec_mult.v | Same 8-product doubling, scheduled only on existing (register ← source) connections (P = Q in a doubling, so Q copies are free) | Cycles |
 | OPT-08 | `modadd-parallel-select` | modadder.v | Compute both candidates, register with the borrow, then select; fewer stages and registers | Area, frequency |
 | OPT-09 | `mont-radix4` | montgomery.v | Two bits of A per cycle | Cycles |
 
