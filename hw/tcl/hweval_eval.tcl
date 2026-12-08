@@ -35,6 +35,19 @@ opt_design; place_design; phys_opt_design; route_design; phys_opt_design
 report_utilization    -file $out/util_impl.rpt
 report_timing_summary -file $out/timing_impl.rpt
 report_timing -max_paths 5 -file $out/critical_paths.rpt
+# Worst setup slack into each register group (C_reg, add_b_reg, ...): shows paths that the
+# top-5 report hides behind one dominant group.
+set fh [open $out/endpoints.txt w]
+puts $fh [format "%-55s %9s %7s" "register group" "slack_ns" "levels"]
+set groups {}
+foreach c [get_cells -hier -filter {IS_SEQUENTIAL}] { lappend groups [regsub {_reg.*$} $c ""] }
+foreach g [lsort -unique $groups] {
+  set cells [get_cells -hier -filter "IS_SEQUENTIAL && NAME =~ ${g}_reg*"]
+  if {![llength $cells]} continue
+  set p [get_timing_paths -setup -max_paths 1 -to $cells]
+  if {[llength $p]} { puts $fh [format "%-55s %9.3f %7d" $g [get_property SLACK $p] [get_property LOGIC_LEVELS $p]] }
+}
+close $fh
 set fh [open $out/summary.txt w]
 puts $fh "top:    hweval_$name\npart:   $part\nclock:  $period ns\n"
 puts $fh "synth:  [area]\n        $synth_time"
