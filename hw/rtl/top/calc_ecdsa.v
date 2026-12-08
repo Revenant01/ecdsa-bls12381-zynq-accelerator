@@ -25,6 +25,8 @@ module calc_ecdsa #(
     input wire [WIDTH_k-1:0] i_K_X_Modn,
 
 
+    // OPT-06: Q = m*G and L = r*P are no longer computed separately (C = m*G + r*P comes out of
+    // one dual-scalar pass); o_Q* and o_L* stay as ports for the DMA layout and read as 0.
     output reg [WIDTH_p-1:0] o_Qx,
     o_Qy,
     o_Qz,
@@ -52,8 +54,6 @@ module calc_ecdsa #(
   reg [WIDTH_p-1 : 0] r_K_X, r_K_Y, r_K_Z;
   reg [WIDTH_p-1 : 0] r_P_X, r_P_Y, r_P_Z;
   // output data registers
-  reg [WIDTH_p-1:0] r_Q_x, r_Q_y, r_Q_z;
-  reg [WIDTH_p-1:0] r_L_x, r_L_y, r_L_z;
   reg [WIDTH_p-1:0] r_C_x, r_C_y, r_C_z;
   reg [WIDTH_p-1:0] r_D_x, r_D_y, r_D_z;  // C prime
   reg [WIDTH_p-1:0] r_LHS, r_RHS;
@@ -61,7 +61,7 @@ module calc_ecdsa #(
 
   reg r_ec_mult_Start, r_ec_mult_add;
   reg [WIDTH_p-1:0] r_ec_mult_p;
-  reg [WIDTH_k-1:0] r_ec_mult_k;
+  reg [WIDTH_k-1:0] r_ec_mult_k, r_ec_mult_k2;
   reg [WIDTH_p-1:0] r_ec_mult_Xp, r_ec_mult_Yp, r_ec_mult_Zp;
   reg [WIDTH_p-1:0] r_ec_mult_Xq, r_ec_mult_Yq, r_ec_mult_Zq;
   wire [WIDTH_p-1:0] o_ec_mult_Xr, o_ec_mult_Yr, o_ec_mult_Zr;
@@ -83,6 +83,7 @@ module calc_ecdsa #(
       .i_Yq    (r_ec_mult_Yq),
       .i_Zq    (r_ec_mult_Zq),
       .i_k     (r_ec_mult_k),
+      .i_k2    (r_ec_mult_k2),
       .o_Xr    (o_ec_mult_Xr),
       .o_Yr    (o_ec_mult_Yr),
       .o_Zr    (o_ec_mult_Zr),
@@ -113,14 +114,10 @@ module calc_ecdsa #(
   reg [3:0] state_q;
 
   localparam s_IDLE = 4'd0,
-               s_CALQ = 4'd1,
-               s_WATQ = 4'd2,
-               s_CALL = 4'd3,
-               s_WATL = 4'd4,
+               s_CALC = 4'd1,   // C = m*G + r*P (dual-scalar ec_mult)
+               s_WATC = 4'd2,
                s_CALD = 4'd5,
                s_WATD = 4'd6,
-               s_CALC = 4'd7,
-               s_WATC = 4'd8,
                s_CMLS = 4'd9,
                s_WMLS = 4'd10,
                s_CMRS = 4'd11,
@@ -141,8 +138,6 @@ module calc_ecdsa #(
       {r_P_X, r_P_Y, r_P_Z}                                                <= 'b0;
 
       // output data registers    
-      {r_Q_x, r_Q_y, r_Q_z}                                                <= 'b0;
-      {r_L_x, r_L_y, r_L_z}                                                <= 'b0;
       {r_C_x, r_C_y, r_C_z}                                                <= 'b0;
       {r_D_x, r_D_y, r_D_z}                                                <= 'b0;
 
@@ -151,6 +146,7 @@ module calc_ecdsa #(
 
       {r_ec_mult_Start, r_ec_mult_add}                                     <= 2'b00;
       {r_ec_mult_p, r_ec_mult_Xp, r_ec_mult_Yp, r_ec_mult_Zp, r_ec_mult_k} <= 'b0;
+      r_ec_mult_k2                                                         <= 'b0;
       {r_ec_mult_Xq, r_ec_mult_Yq, r_ec_mult_Zq}                           <= 'b0;
 
       r_mont_start                                                         <= 1'b0;
@@ -175,79 +171,18 @@ module calc_ecdsa #(
             {r_G_X, r_G_Y, r_G_Z, r_m}        <= {i_Gx, i_Gy, i_Gz, i_m};
             {r_K_X, r_K_Y, r_K_Z, r_s}        <= {i_Kx, i_Ky, i_Kz, i_s};
             {r_P_X, r_P_Y, r_P_Z, r_K_X_Modn} <= {i_Px, i_Py, i_Pz, i_K_X_Modn};
-            state_q                           <= s_CALQ;
+            state_q                           <= s_CALC;
 
           end else begin
             state_q <= s_IDLE;
           end
         end
 
-        s_CALQ: begin
+        s_CALC: begin
           {r_ec_mult_Start, r_ec_mult_add} <= 2'b10;
           {r_ec_mult_Xp, r_ec_mult_Yp, r_ec_mult_Zp} <= {r_G_X, r_G_Y, r_G_Z};
-          {r_ec_mult_p, r_ec_mult_k} <= {r_modulus, r_m};
-
-          state_q <= s_WATQ;
-        end
-
-        s_WATQ: begin
-          {r_ec_mult_Start, r_ec_mult_add} <= 2'b00;
-
-          if (o_ec_mult_done) begin
-            {r_Q_x, r_Q_y, r_Q_z} <= {o_ec_mult_Xr, o_ec_mult_Yr, o_ec_mult_Zr};
-            state_q <= s_CALL;
-          end else begin
-            state_q <= s_WATQ;
-          end
-
-        end
-
-
-        s_CALL: begin
-          {r_ec_mult_Start, r_ec_mult_add} <= 2'b10;
-          {r_ec_mult_Xp, r_ec_mult_Yp, r_ec_mult_Zp} <= {r_P_X, r_P_Y, r_P_Z};
-          {r_ec_mult_p, r_ec_mult_k} <= {r_modulus, r_K_X_Modn};
-
-          state_q <= s_WATL;
-        end
-
-        s_WATL: begin
-          {r_ec_mult_Start, r_ec_mult_add} <= 2'b00;
-
-          if (o_ec_mult_done) begin
-            {r_L_x, r_L_y, r_L_z} <= {o_ec_mult_Xr, o_ec_mult_Yr, o_ec_mult_Zr};
-            state_q <= s_CALD;
-          end else begin
-            state_q <= s_WATL;
-          end
-
-        end
-
-
-        s_CALD: begin
-          {r_ec_mult_Start, r_ec_mult_add} <= 2'b10;
-          {r_ec_mult_Xp, r_ec_mult_Yp, r_ec_mult_Zp} <= {r_K_X, r_K_Y, r_K_Z};
-          {r_ec_mult_p, r_ec_mult_k} <= {r_modulus, r_s};
-
-          state_q <= s_WATD;
-        end
-
-        s_WATD: begin
-          {r_ec_mult_Start, r_ec_mult_add} <= 2'b00;
-
-          if (o_ec_mult_done) begin
-            {r_D_x, r_D_y, r_D_z} <= {o_ec_mult_Xr, o_ec_mult_Yr, o_ec_mult_Zr};
-            state_q <= s_CALC;
-          end else begin
-            state_q <= s_WATD;
-          end
-        end
-
-        s_CALC: begin
-          {r_ec_mult_Start, r_ec_mult_add} <= 2'b11;
-          {r_ec_mult_Xp, r_ec_mult_Yp, r_ec_mult_Zp} <= {r_Q_x, r_Q_y, r_Q_z};
-          {r_ec_mult_Xq, r_ec_mult_Yq, r_ec_mult_Zq} <= {r_L_x, r_L_y, r_L_z};
-          {r_ec_mult_p, r_ec_mult_k} <= {r_modulus, r_s};
+          {r_ec_mult_Xq, r_ec_mult_Yq, r_ec_mult_Zq} <= {r_P_X, r_P_Y, r_P_Z};
+          {r_ec_mult_p, r_ec_mult_k, r_ec_mult_k2} <= {r_modulus, r_m, r_K_X_Modn};
 
           state_q <= s_WATC;
         end
@@ -257,13 +192,30 @@ module calc_ecdsa #(
 
           if (o_ec_mult_done) begin
             {r_C_x, r_C_y, r_C_z} <= {o_ec_mult_Xr, o_ec_mult_Yr, o_ec_mult_Zr};
-
-            state_q <= s_CMLS;
+            state_q <= s_CALD;
           end else begin
             state_q <= s_WATC;
           end
         end
 
+        s_CALD: begin
+          {r_ec_mult_Start, r_ec_mult_add} <= 2'b10;
+          {r_ec_mult_Xp, r_ec_mult_Yp, r_ec_mult_Zp} <= {r_K_X, r_K_Y, r_K_Z};
+          {r_ec_mult_p, r_ec_mult_k, r_ec_mult_k2} <= {r_modulus, r_s, {WIDTH_k{1'b0}}};
+
+          state_q <= s_WATD;
+        end
+
+        s_WATD: begin
+          {r_ec_mult_Start, r_ec_mult_add} <= 2'b00;
+
+          if (o_ec_mult_done) begin
+            {r_D_x, r_D_y, r_D_z} <= {o_ec_mult_Xr, o_ec_mult_Yr, o_ec_mult_Zr};
+            state_q <= s_CMLS;
+          end else begin
+            state_q <= s_WATD;
+          end
+        end
 
         s_CMLS: begin
           r_mont_start <= 1'b1;
@@ -309,14 +261,15 @@ module calc_ecdsa #(
 
         s_DONE: begin
           {o_done, o_busy, o_valid} <= {1'b1, 1'b0, r_valid};
-          {o_Qx, o_Qy, o_Qz}        <= {r_Q_x, r_Q_y, r_Q_z};
-          {o_Lx, o_Ly, o_Lz}        <= {r_L_x, r_L_y, r_L_z};
+          {o_Qx, o_Qy, o_Qz}        <= 'b0;
+          {o_Lx, o_Ly, o_Lz}        <= 'b0;
           {o_Cx, o_Cy, o_Cz}        <= {r_C_x, r_C_y, r_C_z};
           {o_Dx, o_Dy, o_Dz}        <= {r_D_x, r_D_y, r_D_z};
           {o_LHS, o_RHS}            <= {r_LHS, r_RHS};
           state_q                   <= s_IDLE;
         end
 
+        default: state_q <= s_IDLE;  // unused state codes
       endcase
 
 

@@ -31,6 +31,7 @@ module hweval_ec_mult (
       .i_Yp   (i_Yp),
       .i_Zp   (i_Zp),
       .i_k    (i_k),
+      .i_k2   (i_k),  // non-constant, so synthesis keeps the dual-scalar (OPT-06) logic
       .o_Xr   (o_Xr),
       .o_Yr   (o_Yr),
       .o_Zr   (o_Zr),

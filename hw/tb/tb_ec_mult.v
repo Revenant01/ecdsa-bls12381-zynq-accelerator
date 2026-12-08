@@ -52,6 +52,7 @@ module tb_ec_mult();
             .i_Yp    (i_Yp    ),
             .i_Zp    (i_Zp    ),
             .i_k     (i_k     ),
+            .i_k2    (255'd0),  // single-scalar mode
             .o_Xr    (o_Xr    ),
             .o_Yr    (o_Yr    ),
             .o_Zr    (o_Zr    ),
