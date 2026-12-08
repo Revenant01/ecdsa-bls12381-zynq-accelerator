@@ -27,7 +27,6 @@ module hweval_ec_adder (
       .clk    (clk),
       .resetn (resetn),
       .i_start(i_start),
-      .i_double(i_Xq[0]),  // non-constant, so synthesis keeps the OPT-07 doubling sequence
       .i_p    (i_p),
       .i_Xp   (i_Xp),
       .i_Yp   (i_Yp),
