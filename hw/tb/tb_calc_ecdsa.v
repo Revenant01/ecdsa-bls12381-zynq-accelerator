@@ -10,7 +10,7 @@ module tb_calc_ecdsa ();
   reg [254:0] m, s, r;
   wire [380:0] Qx, Qy, Qz, Lx, Ly, Lz, Cx, Cy, Cz, Dx, Dy, Dz, LHS, RHS;
   wire done, busy, valid;
-  integer cycles, start_cycle, fails = 0;
+  integer cycles = 0, start_cycle, fails = 0;
 
   calc_ecdsa dut (
                .clk(clk),

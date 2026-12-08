@@ -48,7 +48,7 @@ module tb_calc_ecdsa();
     reg  [254:0] m, s, r;
     wire [380:0] Qx, Qy, Qz, Lx, Ly, Lz, Cx, Cy, Cz, Dx, Dy, Dz, LHS, RHS;
     wire done, busy, valid;
-    integer cycles, fails = 0;
+    integer cycles = 0, start_cycle, fails = 0;
 
     calc_ecdsa dut (.clk(clk), .resetn(resetn), .i_start(start), .i_p(Q),
         .i_Gx(Gx), .i_Gy(Gy), .i_Gz(Gz), .i_m(m), .i_Kx(Kx), .i_Ky(Ky), .i_Kz(Kz), .i_s(s),
@@ -65,12 +65,13 @@ module tb_calc_ecdsa();
              input [380:0] px, py, pz, input [254:0] rr);
         begin
             {{Gx, Gy, Gz, m, Kx, Ky, Kz, s, Px, Py, Pz, r}} = {{gx, gy, gz, mm, kx, ky, kz, ss, px, py, pz, rr}};
-            @(posedge clk) start <= 1; cycles <= 0;
+            @(posedge clk) start <= 1;
+            start_cycle = cycles;  // snapshot instead of resetting: a reset here races the free-running counter
             @(posedge clk) start <= 0;
             @(posedge clk) wait (done);
             if (valid === expect_valid)
                 $display("PASS  %-24s verdict=%s  cycles=%0d (%0.2f ms @100MHz)", name,
-                         valid ? "ACCEPT" : "REJECT", cycles, cycles / 1.0e5);
+                         valid ? "ACCEPT" : "REJECT", cycles - start_cycle, (cycles - start_cycle) / 1.0e5);
             else begin
                 $display("FAIL  %-24s got valid=%b expected %b", name, valid, expect_valid);
                 fails = fails + 1;
