@@ -1,0 +1,43 @@
+# Non-project synth+impl of one hweval top; prints area and Fmax.
+# vivado -mode batch -source tcl/hweval_eval.tcl -tclargs <adder|modadder|montgomery|ec_adder|ec_mult> [period_ns] [part] [outdir]
+set name   [lindex $argv 0]
+set period [expr {[llength $argv] > 1 ? [lindex $argv 1] : 5.0}]
+set part   [expr {[llength $argv] > 2 ? [lindex $argv 2] : "xc7a100tcsg324-1"}]  ;# Zynq part is not installed in the VM; Artix-7 fabric proxy
+set hw     [file normalize [file dirname [info script]]/..]
+set root   [expr {[llength $argv] > 3 ? [lindex $argv 3] : "$hw/reports/eval_${part}_${period}ns"}]
+set A rtl/adder/modadder.v; set M rtl/montgomery/montgomery.v; set E rtl/ec/ec_adder_v3.v
+array set SRC [list \
+  adder      {rtl/adder/adder.v} \
+  modadder   [list rtl/adder/adder.v $A] \
+  montgomery [list rtl/adder/adder.v $A $M] \
+  ec_adder   [list rtl/adder/adder.v $A $M $E] \
+  ec_mult    [list rtl/adder/adder.v $A $M $E rtl/ec/ec_mult.v]]
+set out $root/$name; file mkdir $out
+foreach f [lsort -unique $SRC($name)] { read_verilog $hw/$f }
+read_verilog [lindex [glob -directory $hw rtl/*/hweval_$name.v] 0]
+synth_design -top hweval_$name -part $part -mode out_of_context
+create_clock -period $period -name clk [get_ports clk]
+# pull LUT/FF/DSP/BRAM out of a utilization report
+proc area {} {
+  set r [report_utilization -return_string]
+  foreach {k re} {LUT {Slice LUTs\*?\s*\|\s*(\d+)} FF {Slice Registers\s*\|\s*(\d+)} DSP {DSPs\s*\|\s*(\d+)} BRAM {Block RAM Tile\s*\|\s*([\d.]+)}} {
+    regexp $re $r -> v($k)
+  }
+  return "LUT=$v(LUT) FF=$v(FF) DSP=$v(DSP) BRAM=$v(BRAM)"
+}
+proc timing {period} {
+  set wns [get_property SLACK [get_timing_paths -max_paths 1 -setup]]
+  return "WNS=$wns ns, Fmax=[format %.1f [expr {1000.0/($period-$wns)}]] MHz"
+}
+report_utilization -file $out/util_synth.rpt
+set synth_area [area]; set synth_time [timing $period]
+opt_design; place_design; phys_opt_design; route_design; phys_opt_design
+report_utilization    -file $out/util_impl.rpt
+report_timing_summary -file $out/timing_impl.rpt
+report_timing -max_paths 5 -file $out/critical_paths.rpt
+set fh [open $out/summary.txt w]
+puts $fh "top:    hweval_$name\npart:   $part\nclock:  $period ns\n"
+puts $fh "synth:  [area]\n        $synth_time"
+puts $fh "impl:   [area]\n        [timing $period]"
+close $fh
+puts [read [open $out/summary.txt]]
