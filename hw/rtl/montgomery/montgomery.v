@@ -59,7 +59,7 @@ module montgomery #(
 
     // Only the control registers (state, done) are reset, synchronously like the rest of the
     // design. The datapath is always loaded before it is read (IDLE -> PREBM -> SETUP), so it
-    // needs no reset; leaving it out keeps the reset net off ~2,300 flip-flops.
+    // needs no reset; leaving it out keeps the reset net off ~1,930 flip-flops per instance.
     always @(posedge clk) begin
         done <= 1'b0;
 
