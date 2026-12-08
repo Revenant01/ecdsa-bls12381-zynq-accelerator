@@ -7,7 +7,7 @@
 `define CLK_HALF      5
 
 module tb_ecdsa_wrapper();
-    
+
   reg           clk         ;
   reg           resetn      ;
   wire          leds        ;
@@ -34,44 +34,47 @@ module tb_ecdsa_wrapper();
   wire         axil_wready  ;
   reg  [  3:0] axil_wstrb   ;
   reg          axil_wvalid  ;
-      
+
   tb_ecdsa_project_wrapper dut (
-    .clk                 ( clk           ),
-    .leds                ( leds          ),
-    .resetn              ( resetn        ),
-    .s_axi_csrs_araddr   ( axil_araddr   ),
-    .s_axi_csrs_arready  ( axil_arready  ),
-    .s_axi_csrs_arvalid  ( axil_arvalid  ),
-    .s_axi_csrs_awaddr   ( axil_awaddr   ),
-    .s_axi_csrs_awready  ( axil_awready  ),
-    .s_axi_csrs_awvalid  ( axil_awvalid  ),
-    .s_axi_csrs_bready   ( axil_bready   ),
-    .s_axi_csrs_bresp    ( axil_bresp    ),
-    .s_axi_csrs_bvalid   ( axil_bvalid   ),
-    .s_axi_csrs_rdata    ( axil_rdata    ),
-    .s_axi_csrs_rready   ( axil_rready   ),
-    .s_axi_csrs_rresp    ( axil_rresp    ),
-    .s_axi_csrs_rvalid   ( axil_rvalid   ),
-    .s_axi_csrs_wdata    ( axil_wdata    ),
-    .s_axi_csrs_wready   ( axil_wready   ),
-    .s_axi_csrs_wstrb    ( axil_wstrb    ),
-    .s_axi_csrs_wvalid   ( axil_wvalid   ),
-    .mem_clk             ( clk           ), 
-    .mem_addr            ( mem_addr      ),     
-    .mem_din             ( mem_din       ), 
-    .mem_dout            ( mem_dout      ), 
-    .mem_en              ( 1'b1          ), 
-    .mem_rst             (~resetn        ), 
-    .mem_we              ( mem_we        ));
-      
+                             .clk                 ( clk           ),
+                             .leds                ( leds          ),
+                             .resetn              ( resetn        ),
+                             .s_axi_csrs_araddr   ( axil_araddr   ),
+                             .s_axi_csrs_arready  ( axil_arready  ),
+                             .s_axi_csrs_arvalid  ( axil_arvalid  ),
+                             .s_axi_csrs_awaddr   ( axil_awaddr   ),
+                             .s_axi_csrs_awready  ( axil_awready  ),
+                             .s_axi_csrs_awvalid  ( axil_awvalid  ),
+                             .s_axi_csrs_bready   ( axil_bready   ),
+                             .s_axi_csrs_bresp    ( axil_bresp    ),
+                             .s_axi_csrs_bvalid   ( axil_bvalid   ),
+                             .s_axi_csrs_rdata    ( axil_rdata    ),
+                             .s_axi_csrs_rready   ( axil_rready   ),
+                             .s_axi_csrs_rresp    ( axil_rresp    ),
+                             .s_axi_csrs_rvalid   ( axil_rvalid   ),
+                             .s_axi_csrs_wdata    ( axil_wdata    ),
+                             .s_axi_csrs_wready   ( axil_wready   ),
+                             .s_axi_csrs_wstrb    ( axil_wstrb    ),
+                             .s_axi_csrs_wvalid   ( axil_wvalid   ),
+                             .mem_clk             ( clk           ),
+                             .mem_addr            ( mem_addr      ),
+                             .mem_din             ( mem_din       ),
+                             .mem_dout            ( mem_dout      ),
+                             .mem_en              ( 1'b1          ),
+                             .mem_rst             (~resetn        ),
+                             .mem_we              ( mem_we        ));
+
   // Generate Clock
-  initial begin
-      clk = 0;
-      forever #`CLK_HALF clk = ~clk;
+  initial
+  begin
+    clk = 0;
+    forever
+      #`CLK_HALF clk = ~clk;
   end
 
   // Initialize signals to zero
-  initial begin
+  initial
+  begin
     axil_araddr  <= 'b0;
     axil_arvalid <= 'b0;
     axil_awaddr  <= 'b0;
@@ -84,10 +87,11 @@ module tb_ecdsa_wrapper();
   end
 
   // Reset the circuit
-  initial begin
-      resetn = 0;
-      #`RESET_TIME
-      resetn = 1;
+  initial
+  begin
+    resetn = 0;
+    #`RESET_TIME
+     resetn = 1;
   end
 
   // Read from specified register
@@ -181,18 +185,19 @@ module tb_ecdsa_wrapper();
 
   reg [31:0] reg_status;
 
-  initial begin
+  initial
+  begin
 
     #`LONG_WAIT
 
-    mem_write(MEM0_ADDR, 1024'd1);
+     mem_write(MEM0_ADDR, 1024'd1);
     mem_write(MEM1_ADDR, 1024'd2);
 
     reg_write(RXADDR, MEM0_ADDR);
     reg_write(TXADDR, MEM1_ADDR);
 
     reg_write(COMMAND, 32'h00000001);
-    
+
     // Poll Done Signal
     reg_read(COMMAND, reg_status);
     while (reg_status[0]==1'b0)
@@ -200,7 +205,7 @@ module tb_ecdsa_wrapper();
       #`LONG_WAIT;
       reg_read(COMMAND, reg_status);
     end
-    
+
     reg_write(COMMAND, 32'h00000000);
 
     mem_read(MEM1_ADDR);
