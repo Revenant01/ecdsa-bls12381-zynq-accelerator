@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Synth+impl of all hweval tops in the OrbStack Vivado VM; one timestamped summary per run.
-#   ./run_eval.sh [period_ns=10] [part=xc7z020clg400-1] [label]
+#   ./run_eval.sh [period_ns=10] [part=xc7z020clg400-1] [label] ["tops"=all five]
 # Output: reports/runs/<timestamp>/{summary.txt,<top>/} ; <top>/ holds Vivado's own reports + vivado.log
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -8,7 +8,7 @@ PERIOD=${1:-10.0}; PART=${2:-xc7z020clg400-1}; LABEL=${3:-}
 VM=${VM:-fpga-x86}
 TS=$(date +%Y%m%d_%H%M%S)
 RUN=reports/runs/$TS
-TOPS="adder modadder montgomery ec_adder ec_mult"
+TOPS=${4:-adder modadder montgomery ec_adder ec_mult}
 for t in $TOPS; do mkdir -p "$RUN/$t"; done
 for t in $TOPS; do
   orb -m "$VM" bash -lc "cd $PWD && vivado -mode batch -nojournal -nolog -source tcl/hweval_eval.tcl -tclargs $t $PERIOD $PART $PWD/$RUN" > "$RUN/$t/vivado.log" 2>&1 &
