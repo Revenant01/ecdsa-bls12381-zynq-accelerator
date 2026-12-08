@@ -40,6 +40,11 @@ S=$RUN/summary.txt
       printf "%-11s | FAILED (see %s/%s/vivado.log)\n" "$t" "$RUN" "$t"
     fi
   done
+  for t in $TOPS; do
+    f=$RUN/$t/util_impl.rpt; [ -f "$f" ] || continue
+    echo; echo "=== $t: post-route utilization (full: $t/util_impl.rpt) ==="
+    awk 'NR>28 && /^[0-9]+(\.[0-9]+)*\.? [A-Z]/{keep=($0 ~ /^(1\. Slice Logic|3\. Memory|4\. DSP)$/); if(keep)print "-- " $0; next} keep && /^[+|]/' "$f"
+  done
   echo
   echo "WNS in ns, Fmax in MHz (= 1000/(clock-WNS)); area is post-route; per-top reports: ./"
 } | tee "$S"
