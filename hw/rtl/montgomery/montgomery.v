@@ -57,81 +57,78 @@ module montgomery #(
                                   (!next_ai & next_q) ? {{3{1'b0}}, in_m} :
                                   {(WIDTH+4){1'b0}};
 
-    always @(posedge clk or negedge resetn) begin
+    // Only the control registers (state, done) are reset, synchronously like the rest of the
+    // design. The datapath is always loaded before it is read (IDLE -> PREBM -> SETUP), so it
+    // needs no reset; leaving it out keeps the reset net off ~2,300 flip-flops.
+    always @(posedge clk) begin
+        done <= 1'b0;
+
+        case (state)
+            IDLE: begin
+                if (start) begin
+                    C       <= {(WIDTH+4){1'b0}};
+                    counter <= 9'd0;
+                    // Precompute B+M
+                    add_a   <= {{3{1'b0}}, in_b};
+                    add_b   <= {{3{1'b0}}, in_m};
+                    add_sub <= 1'b0;
+                    state   <= PREBM;
+                end
+            end
+
+            PREBM: begin
+                // Store B+M
+                B_plus_M <= add_res[WIDTH+3:0];
+                counter  <= 9'd0;
+                state    <= SETUP;
+            end
+
+            SETUP: begin
+                // Now B_plus_M is available, set up first iteration
+                add_a    <= {(WIDTH+4){1'b0}};  // C = 0 initially
+                add_b    <= O_sel;  // O_sel can now use B_plus_M if needed
+                add_sub  <= 1'b0;
+                state    <= LOOP;
+            end
+
+            LOOP: begin
+                // Store result
+                C <= C_shifted;
+                
+                if (counter == WIDTH - 1) begin
+                    // Final subtraction
+                    add_a   <= C_shifted;
+                    add_b   <= {{3{1'b0}}, in_m};
+                    add_sub <= 1'b1;
+                    state   <= FINAL;
+                end else begin
+                    counter <= next_counter;
+                    // Setup next iteration using pre-computed next_O_sel
+                    add_a   <= C_shifted;
+                    add_b   <= next_O_sel;  // Use next iteration's O_sel
+                    add_sub <= 1'b0;
+                    state   <= LOOP;
+                end
+            end
+
+            FINAL: begin
+                // Check if C >= M
+                if (!add_res[WIDTH+4]) begin
+                    result <= add_res[WIDTH-1:0];
+                end else begin
+                    result <= C[WIDTH-1:0];
+                end
+                done  <= 1'b1;
+                state <= IDLE;
+            end
+
+            default: state <= IDLE;
+        endcase
+
+        // Last assignment wins: reset overrides the control registers only.
         if (!resetn) begin
-            state    <= IDLE;
-            C        <= {(WIDTH+4){1'b0}};
-            B_plus_M <= {(WIDTH+4){1'b0}};
-            counter  <= 9'd0;
-            add_a    <= {(WIDTH+4){1'b0}};
-            add_b    <= {(WIDTH+4){1'b0}};
-            add_sub  <= 1'b0;
-            result   <= {WIDTH{1'b0}};
-            done     <= 1'b0;
-        end else begin
-            done <= 1'b0;
-
-            case (state)
-                IDLE: begin
-                    if (start) begin
-                        C       <= {(WIDTH+4){1'b0}};
-                        counter <= 9'd0;
-                        // Precompute B+M
-                        add_a   <= {{3{1'b0}}, in_b};
-                        add_b   <= {{3{1'b0}}, in_m};
-                        add_sub <= 1'b0;
-                        state   <= PREBM;
-                    end
-                end
-
-                PREBM: begin
-                    // Store B+M
-                    B_plus_M <= add_res[WIDTH+3:0];
-                    counter  <= 9'd0;
-                    state    <= SETUP;
-                end
-
-                SETUP: begin
-                    // Now B_plus_M is available, set up first iteration
-                    add_a    <= {(WIDTH+4){1'b0}};  // C = 0 initially
-                    add_b    <= O_sel;  // O_sel can now use B_plus_M if needed
-                    add_sub  <= 1'b0;
-                    state    <= LOOP;
-                end
-
-                LOOP: begin
-                    // Store result
-                    C <= C_shifted;
-                    
-                    if (counter == WIDTH - 1) begin
-                        // Final subtraction
-                        add_a   <= C_shifted;
-                        add_b   <= {{3{1'b0}}, in_m};
-                        add_sub <= 1'b1;
-                        state   <= FINAL;
-                    end else begin
-                        counter <= next_counter;
-                        // Setup next iteration using pre-computed next_O_sel
-                        add_a   <= C_shifted;
-                        add_b   <= next_O_sel;  // Use next iteration's O_sel
-                        add_sub <= 1'b0;
-                        state   <= LOOP;
-                    end
-                end
-
-                FINAL: begin
-                    // Check if C >= M
-                    if (!add_res[WIDTH+4]) begin
-                        result <= add_res[WIDTH-1:0];
-                    end else begin
-                        result <= C[WIDTH-1:0];
-                    end
-                    done  <= 1'b1;
-                    state <= IDLE;
-                end
-
-                default: state <= IDLE;
-            endcase
+            state <= IDLE;
+            done  <= 1'b0;
         end
     end
 
