@@ -34,6 +34,10 @@ for t in ${1:-$ORDER}; do
   pass=$(grep -cE "^PASS|TEST PASSED|^error *=0+$" "$log" || true)
   bad=$(grep -cE "FAIL|^error *=.*[1-9a-f]" "$log" || true)
   printf "%-12s pass=%-3s fail=%-3s (%s)\n" "$t" "$pass" "$bad" "$log"
+  # cycle counts the tbs print ("cycles: = N", "cycles=N", "cycles for ... = N"): distinct values with repeat counts
+  sed -nE 's/.*cycles[^=]*=[^0-9]*([0-9]+).*/\1/p' "$log" | awk '
+    {if(!($1 in c))o[++n]=$1; c[$1]++}
+    END{if(n){printf "%-12s cycles:", ""; for(i=1;i<=n;i++)printf " %s%s", o[i], (c[o[i]]>1 ? " (x" c[o[i]] ")" : ""); print ""}}'
   [[ $bad -eq 0 && $pass -gt 0 ]] || fail=1
 done
 exit $fail

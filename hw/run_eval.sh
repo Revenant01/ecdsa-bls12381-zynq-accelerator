@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
 # Synth+impl of all hweval tops in the OrbStack Vivado VM; one timestamped summary per run.
-#   ./run_eval.sh [period_ns=10] [part=xc7z020clg400-1] [label] ["tops"=all five]
-# Output: reports/runs/<timestamp>/{summary.txt,<top>/} ; <top>/ holds Vivado's own reports + vivado.log
+#   ./run_eval.sh [period_ns=10] [part=xc7z020clg400-1] [label] ["tops"=all six]  (env JOBS=3: parallel Vivado jobs)
+# Output: reports/runs/<timestamp>[_<label>]/{summary.txt,<top>/} ; <top>/ holds Vivado's own reports + vivado.log
 set -uo pipefail
 cd "$(dirname "$0")"
 PERIOD=${1:-10.0}; PART=${2:-xc7z020clg400-1}; LABEL=${3:-}
 VM=${VM:-fpga-x86}
 TS=$(date +%Y%m%d_%H%M%S)
-RUN=reports/runs/$TS
-TOPS=${4:-adder modadder montgomery ec_adder ec_mult}
+SLUG=$(printf %s "$LABEL" | tr -c "A-Za-z0-9._-" "_" | sed "s/^_*//;s/_*$//")  # label -> safe folder suffix
+RUN=reports/runs/$TS${SLUG:+_$SLUG}
+TOPS=${4:-adder modadder montgomery ec_adder ec_mult calc_ecdsa}
 for t in $TOPS; do mkdir -p "$RUN/$t"; done
-for t in $TOPS; do
-  orb -m "$VM" bash -lc "cd $PWD && vivado -mode batch -nojournal -nolog -source tcl/hweval_eval.tcl -tclargs $t $PERIOD $PART $PWD/$RUN" > "$RUN/$t/vivado.log" 2>&1 &
-done
-wait
+# Each Vivado job holds ~4 GB+ (device model alone), so running all at once OOM-killed jobs on the 15 GB VM.
+# Cap concurrency (JOBS, default 3) and start the heaviest tops first so the small ones fill the gaps.
+JOBS=${JOBS:-3}
+runtop() { orb -m "$VM" bash -lc "cd $PWD && vivado -mode batch -nojournal -nolog -source tcl/hweval_eval.tcl -tclargs $1 $PERIOD $PART $PWD/$RUN" > "$RUN/$1/vivado.log" 2>&1; }
+export -f runtop; export VM PERIOD PART RUN
+SCHED=; for t in calc_ecdsa ec_mult ec_adder montgomery modadder adder; do [[ " $TOPS " == *" $t "* ]] && SCHED="$SCHED $t"; done
+printf '%s\n' $SCHED | xargs -P "$JOBS" -I{} bash -c 'runtop {}'
 S=$RUN/summary.txt
 {
   echo "run:    $TS ${LABEL:+($LABEL)}"
