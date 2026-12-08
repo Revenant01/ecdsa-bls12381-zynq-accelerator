@@ -25,7 +25,7 @@ within run-to-run noise; compare Fmax with a tighter constraint (e.g. 8 ns).
 |---|---|---|---|---|---|---|---|
 | OPT-01 | `mont-control-only-reset` | montgomery.v | Async reset on all registers → sync reset on `state`/`done` only; datapath (≈1,930 FF per instance, 2 instances) unreset | Area, routing | 5,413,359 (unchanged) | LUT 2,396 (−296), FF 2,717; FDCE 1,945 → 0, FDRE 763 → 2,715; WNS +0.005 ns | 23acd74 |
 | OPT-02 | `mont-final-pipe` | montgomery.v | Final C − M and its borrow registered in FINAL, result selected in new state FINAL2; removes the carry chain → 381-bit mux path (old critical path). Montgomery 386 → 387, EC add 4,665 → 4,677 cycles; +382 FF per instance | Frequency | 5,427,281 (+0.26%) | LUT 2,249, FF 3,099, WNS +0.162 ns; at 8 ns: Fmax 108.8 MHz | 1ccf026 |
-| OPT-03 | `mont-a-shiftreg` | montgomery.v | Bits of A from a shift register (A_sr[0], A_sr[1]) instead of `in_a[counter]`/`in_a[next_counter]`, two 381-to-1 muxes on the critical path; +381 FF per instance | Frequency | 5,427,281 (unchanged) | not rerun | 4ed1560 |
+| OPT-03 | `mont-a-shiftreg` | montgomery.v | Bits of A from a shift register (A_sr[0], A_sr[1]) instead of `in_a[counter]`/`in_a[next_counter]`, two 381-to-1 muxes on the critical path; +381 FF per instance | Frequency | 5,427,281 (unchanged) | at 8 ns: Fmax 113.9 MHz (from 108.8), LUT 2,538, FF 3,485; LUT6 390 → 165; worst path now the carry chain | 4ed1560 |
 
 ### Findings from the reports
 
@@ -36,6 +36,11 @@ within run-to-run noise; compare Fmax with a tighter constraint (e.g. 8 ns).
   is `counter`/`in_a` → `add_b`, 9 levels of LUT6/MUXF7 with ~80% routing delay. `in_a[counter]` and
   `in_a[next_counter]` are 381-to-1 multiplexers indexed by the loop counter. The carry-chain loop path
   (`add_sub` → 385-bit adder → `add_a`, 35 levels, 32 CARRY4) is a close second at ~9.5 ns.
+
+- OPT-03 (8 ns run 20261208_160233): the mux path is gone. Worst path is `add_b_reg[1]` → 385-bit adder
+  → `C_reg[366]`, 36 levels (33 CARRY4), 64% logic delay; the final subtraction into `diff` is the same
+  chain. Failing endpoints 1,134 → 537, total negative slack −581 → −179 ns. The carry chain is now the
+  only limit, which is what OPT-04 removes.
 
 ## Planned
 
