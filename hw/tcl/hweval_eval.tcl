@@ -1,5 +1,5 @@
 # Non-project synth+impl of one hweval top; prints area and Fmax.
-# vivado -mode batch -source tcl/hweval_eval.tcl -tclargs <adder|modadder|montgomery|ec_adder|ec_mult|calc_ecdsa> [period_ns] [part] [outdir]
+# vivado -mode batch -source tcl/hweval_eval.tcl -tclargs <adder|modadder|montgomery|ec_adder|ec_mult|calc_ecdsa|ecdsa> [period_ns] [part] [outdir]
 set name   [lindex $argv 0]
 set period [expr {[llength $argv] > 1 ? [lindex $argv 1] : 5.0}]
 set part   [expr {[llength $argv] > 2 ? [lindex $argv 2] : "xc7a100tcsg324-1"}]  ;# Zynq part is not installed in the VM; Artix-7 fabric proxy
@@ -12,12 +12,13 @@ array set SRC [list \
   montgomery [list rtl/adder/adder.v $A $M] \
   ec_adder   [list rtl/adder/adder.v $A $M $E] \
   ec_mult    [list rtl/adder/adder.v $A $M $E rtl/ec/ec_mult.v] \
-  calc_ecdsa [list rtl/adder/adder.v $A $M $E rtl/ec/ec_mult.v rtl/top/calc_ecdsa.v]]
-# calc_ecdsa is the full verification core and has no hweval wrapper: it is synthesized as the top itself
-set top [expr {$name eq "calc_ecdsa" ? "calc_ecdsa" : "hweval_$name"}]
+  calc_ecdsa [list rtl/adder/adder.v $A $M $E rtl/ec/ec_mult.v rtl/top/calc_ecdsa.v] \
+  ecdsa      [list rtl/adder/adder.v $A $M $E rtl/ec/ec_mult.v rtl/top/calc_ecdsa.v rtl/top/ecdsa.v]]
+# calc_ecdsa (verification core) and ecdsa (core + CSR/DMA glue) have no hweval wrapper: synthesized as the top itself
+set top [expr {$name in {calc_ecdsa ecdsa} ? $name : "hweval_$name"}]
 set out $root/$name; file mkdir $out
 foreach f [lsort -unique $SRC($name)] { read_verilog $hw/$f }
-if {$name ne "calc_ecdsa"} { read_verilog [lindex [glob -directory $hw rtl/*/hweval_$name.v] 0] }
+if {$name ni {calc_ecdsa ecdsa}} { read_verilog [lindex [glob -directory $hw rtl/*/hweval_$name.v] 0] }
 synth_design -top $top -part $part -mode out_of_context
 create_clock -period $period -name clk [get_ports clk]
 # pull LUT/FF/DSP/BRAM out of a utilization report

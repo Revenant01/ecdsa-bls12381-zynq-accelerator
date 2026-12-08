@@ -6,8 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 NAME=${1:?usage: ./track.sh "name" [design] [run_dir]}; D=${2:-montgomery}
 OUT=${OUT:-/tmp/ecdsa_sim}
-case " adder modadder montgomery ec_adder ec_mult calc_ecdsa " in *" $D "*) ;;
-  *) echo "'$D' is not a design (adder modadder montgomery ec_adder ec_mult calc_ecdsa)." >&2
+case " adder modadder montgomery ec_adder ec_mult calc_ecdsa ecdsa " in *" $D "*) ;;
+  *) echo "'$D' is not a design (adder modadder montgomery ec_adder ec_mult calc_ecdsa ecdsa)." >&2
      echo "Usage: ./track.sh \"name in quotes\" [design]   e.g. ./track.sh \"8.0ns clk mont-final-pipe\"" >&2; exit 1;;
 esac
 RUN=${3:-}
@@ -23,6 +23,7 @@ grep -q "run $RID" "$LOG" && { echo "run $RID is already in $LOG; not appending"
 # simcyc <top> -> "<max> <min> <ntests> <pass|FAIL>"; max = worst case, used for the time figure.
 simcyc() {
   local sim ok v
+  [ -f "tb/tb_$1.v" ] || { echo "- - 0 n/a"; return; }   # no standalone testbench (e.g. ecdsa): no cycle count
   sim=$(OUT=$OUT ./run_sim.sh "$1" 2>&1 | head -1) || true
   case $sim in *"fail=0"*) ok=pass;; *) ok=FAIL;; esac
   v=$(sed -nE 's/.*cycles[^=]*=[^0-9]*([0-9]+).*/\1/p' "$OUT/tb_$1.log" 2>/dev/null | sort -n || true)
@@ -48,15 +49,15 @@ GIT=$(awk '/^git:/{$1=""; print substr($0,2); exit}' "$RUN/summary.txt" 2>/dev/n
   echo "util   : LUT $(row 'Slice LUTs')  FF $(row 'Slice Registers')  DSP $(row DSPs)  BRAM $(row 'Block RAM Tile')"
   echo "timing : clk ${CLK} ns | impl $(echo $IMPL) | synth $(echo $SYN)"
   echo "time   : $(tus "$CMAX" "$(fmax "$IMPL")")  ($CMAX cycles / $(fmax "$IMPL") MHz impl)"
-  echo "evals  : $(n=0; l=; for t in adder modadder montgomery ec_adder ec_mult calc_ecdsa; do [ -f "$RUN/$t/util_impl.rpt" ] && { n=$((n+1)); l="${l:+$l }$t"; }; done; if [ $n -eq 6 ]; then echo "all 6 ($(echo $l))"; else echo "$(echo $l) only ($n/6)"; fi)"
+  echo "evals  : $(n=0; l=; for t in adder modadder montgomery ec_adder ec_mult calc_ecdsa ecdsa; do [ -f "$RUN/$t/util_impl.rpt" ] && { n=$((n+1)); l="${l:+$l }$t"; }; done; if [ $n -ge 6 ]; then echo "all $n ($(echo $l))"; else echo "$(echo $l) only ($n/7)"; fi)"
   if [ "$n_tops" -gt 1 ]; then
     echo "tops   :"
-    for t in adder modadder montgomery ec_adder ec_mult calc_ecdsa; do
+    for t in adder modadder montgomery ec_adder ec_mult calc_ecdsa ecdsa; do
       f=$RUN/$t/util_impl.rpt; [ -f "$f" ] || continue
       im=$(awk '/^impl:/{f=1} f&&/WNS=/{print; exit}' "$RUN/$t/summary.txt" | xargs)
       read -r tmax tmin tn tok <<<"$(simcyc "$t")"
       printf "  %-10s LUT %s  FF %s  DSP %s  BRAM %s | %s | cycles %s%s, time %s%s\n" "$t" "$(row 'Slice LUTs' "$f")" "$(row 'Slice Registers' "$f")" "$(row DSPs "$f")" "$(row 'Block RAM Tile' "$f")" \
-        "$im" "${tmax/#-/n/a}" "$([ "$tmax" != "$tmin" ] && echo " (worst of $tn)")" "$(tus "$tmax" "$(fmax "$im")")" "$([ "$tok" = pass ] || echo ' [SIM FAILED]')"
+        "$im" "${tmax/#-/n/a}" "$([ "$tmax" != "$tmin" ] && echo " (worst of $tn)")" "$(tus "$tmax" "$(fmax "$im")")" "$([ "$tok" = FAIL ] && echo ' [SIM FAILED]')"
     done
   fi
 } | tee -a "$LOG"
