@@ -32,15 +32,18 @@ module montgomery #(
     reg [8:0]       counter;
     reg [WIDTH-1:0] diff;     // C - M, registered (OPT-02)
     reg             borrow;   // C < M
+    reg [WIDTH-1:0] A_sr;     // A, shifted right once per iteration (OPT-03)
     
     // Current and next iteration values
     wire [WIDTH+3:0] C_shifted = add_res[WIDTH+4:1];
     wire next_c0 = add_res[1];
     wire [8:0] next_counter = counter + 1'b1;
-    wire next_ai = in_a[next_counter];
+    // OPT-03: bits of A come from a shift register. in_a[counter] was a 381-to-1 mux
+    // driven by the counter, the module's critical path (~80% routing delay).
+    wire next_ai = A_sr[1];
     
     // Current iteration q computation
-    wire current_ai = in_a[counter];
+    wire current_ai = A_sr[0];
     wire ai_and_b0 = current_ai & in_b[0];
     wire q = C[0] ^ ai_and_b0;
 
@@ -71,6 +74,7 @@ module montgomery #(
                 if (start) begin
                     C       <= {(WIDTH+4){1'b0}};
                     counter <= 9'd0;
+                    A_sr    <= in_a;
                     // Precompute B+M
                     add_a   <= {{3{1'b0}}, in_b};
                     add_b   <= {{3{1'b0}}, in_m};
@@ -106,6 +110,7 @@ module montgomery #(
                     state   <= FINAL;
                 end else begin
                     counter <= next_counter;
+                    A_sr    <= A_sr >> 1;
                     // Setup next iteration using pre-computed next_O_sel
                     add_a   <= C_shifted;
                     add_b   <= next_O_sel;  // Use next iteration's O_sel
