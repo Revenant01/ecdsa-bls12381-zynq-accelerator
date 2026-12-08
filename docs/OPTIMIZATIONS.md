@@ -25,6 +25,7 @@ within run-to-run noise; compare Fmax with a tighter constraint (e.g. 8 ns).
 |---|---|---|---|---|---|---|---|
 | OPT-01 | `mont-control-only-reset` | montgomery.v | Async reset on all registers → sync reset on `state`/`done` only; datapath (≈1,930 FF per instance, 2 instances) unreset | Area, routing | 5,413,359 (unchanged) | LUT 2,396 (−296), FF 2,717; FDCE 1,945 → 0, FDRE 763 → 2,715; WNS +0.005 ns | 23acd74 |
 | OPT-02 | `mont-final-pipe` | montgomery.v | Final C − M and its borrow registered in FINAL, result selected in new state FINAL2; removes the carry chain → 381-bit mux path (old critical path). Montgomery 386 → 387, EC add 4,665 → 4,677 cycles; +382 FF per instance | Frequency | 5,427,281 (+0.26%) | LUT 2,249, FF 3,099, WNS +0.162 ns; at 8 ns: Fmax 108.8 MHz | 1ccf026 |
+| OPT-03 | `mont-a-shiftreg` | montgomery.v | Bits of A from a shift register (A_sr[0], A_sr[1]) instead of `in_a[counter]`/`in_a[next_counter]`, two 381-to-1 muxes on the critical path; +381 FF per instance | Frequency | 5,427,281 (unchanged) | not rerun | 4ed1560 |
 
 ### Findings from the reports
 
@@ -40,7 +41,6 @@ within run-to-run noise; compare Fmax with a tighter constraint (e.g. 8 ns).
 
 | ID | Name | Module | Idea | Goal |
 |---|---|---|---|---|
-| OPT-03 | `mont-a-shiftreg` | montgomery.v | Load A into a shift register and shift right each iteration: a_i = A[0], next a_i = A[1]; removes the two 381-to-1 muxes (+381 FF) | Frequency |
 | OPT-04 | `mont-carry-save` | montgomery.v | Keep C as sum + carry in the loop, one carry-propagate add at the end | Frequency |
 | OPT-05 | `mont-radix4` | montgomery.v | Two bits of A per cycle (≈191 iterations) | Cycles |
 | OPT-06 | `modadd-parallel-select` | modadder.v | Compute a±b and a±b∓q together, select by borrow (4 → 2 cycles) | Area, cycles |
