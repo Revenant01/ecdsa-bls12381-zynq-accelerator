@@ -23,12 +23,15 @@ module montgomery #(
         PREBM    = 3'd1,
         SETUP    = 3'd2,
         LOOP     = 3'd3,
-        FINAL    = 3'd4;
+        FINAL    = 3'd4,
+        FINAL2   = 3'd5;
 
     reg [2:0]       state;
     reg [WIDTH+3:0] C;
     reg [WIDTH+3:0] B_plus_M;
     reg [8:0]       counter;
+    reg [WIDTH-1:0] diff;     // C - M, registered (OPT-02)
+    reg             borrow;   // C < M
     
     // Current and next iteration values
     wire [WIDTH+3:0] C_shifted = add_res[WIDTH+4:1];
@@ -112,14 +115,17 @@ module montgomery #(
             end
 
             FINAL: begin
-                // Check if C >= M
-                if (!add_res[WIDTH+4]) begin
-                    result <= add_res[WIDTH-1:0];
-                end else begin
-                    result <= C[WIDTH-1:0];
-                end
-                done  <= 1'b1;
-                state <= IDLE;
+                // OPT-02: register C - M and its borrow; selecting in the same cycle put the
+                // 385-bit carry chain in series with a 381-bit mux (the critical path).
+                diff   <= add_res[WIDTH-1:0];
+                borrow <= add_res[WIDTH+4];
+                state  <= FINAL2;
+            end
+
+            FINAL2: begin
+                result <= borrow ? C[WIDTH-1:0] : diff;   // keep C if C < M
+                done   <= 1'b1;
+                state  <= IDLE;
             end
 
             default: state <= IDLE;
